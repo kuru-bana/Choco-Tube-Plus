@@ -213,6 +213,23 @@ function renderRelated(videos) {
   lazyLoadRelatedIcons(slice, cards);
 }
 
+// Invidious stream responses are the full /api/v1/videos payload, so they
+// already carry metadata and recommendedVideos.  Reuse them immediately
+// instead of waiting for the separate /api/videoinfo request.  Returns the
+// related list found in the stream response (possibly empty).
+function applyStreamMeta(streamData, videoId) {
+  const related = Array.isArray(streamData?.recommendedVideos)
+    ? streamData.recommendedVideos : [];
+  if (streamData?.title && typeof renderVideoInfo === 'function') {
+    renderVideoInfo(streamData, videoId);
+  }
+  if (related.length > 0) {
+    _relatedVideos = related;
+    renderRelated(related);
+  }
+  return related;
+}
+
 function setupQualities(formatStreams) {
   const qualityBtns = document.getElementById('qualityBtns');
   const qualityLoading = document.getElementById('qualityLoading');

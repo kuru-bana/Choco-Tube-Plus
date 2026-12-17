@@ -280,12 +280,18 @@ async function reloadAll(videoId) {
 
     setupPlayer(streamData, videoId, instanceUrl);
 
+    // ストリーム応答に関連動画・動画情報があれば即表示する
+    const streamRelated = applyStreamMeta(streamData, videoId);
+
     // 動画情報が取れたら UI を更新（ストリーム再生とは非同期）
     _infoPromise.then(metaData => {
       if (!_genOk()) return;
       if (metaData) {
         renderVideoInfo(metaData, videoId);
-        renderRelated(metaData.recommendedVideos || []);
+        const related = metaData.recommendedVideos?.length
+          ? metaData.recommendedVideos : streamRelated;
+        _relatedVideos = related;
+        renderRelated(related);
 
         // Pipedが先に返った場合、バックグラウンドでInvidiousを取得して差し替え
         if (metaData._source === 'piped') {
@@ -294,10 +300,13 @@ async function reloadAll(videoId) {
             if (_upgradeGen !== _reloadGen) return;
             if (!invMeta || invMeta.error) return;
             renderVideoInfo(invMeta, videoId);
-            renderRelated(invMeta.recommendedVideos || []);
+            const invRelated = invMeta.recommendedVideos?.length
+              ? invMeta.recommendedVideos : streamRelated;
+            _relatedVideos = invRelated;
+            renderRelated(invRelated);
           }).catch(() => {});
         }
-      } else {
+      } else if (streamRelated.length === 0) {
         document.getElementById('infoSkeleton').hidden = true;
         document.getElementById('videoInfo').removeAttribute('hidden');
         document.getElementById('watchTitle').textContent = '情報を取得できませんでした';

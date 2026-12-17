@@ -1098,13 +1098,17 @@ async function initWatch(videoId) {
 
     updatePbsetPanel();
 
+    // ストリーム応答に関連動画・動画情報があれば即表示する
+    const streamRelated = applyStreamMeta(streamData, videoId);
+
     // 動画情報が取れたら UI を更新（ストリーム再生とは非同期）
-    let _related = [];
+    let _related = streamRelated;
     _infoPromise.then(metaData => {
       if (!_genOk()) return;
       if (metaData) {
         renderVideoInfo(metaData, videoId);
-        _related = metaData.recommendedVideos || [];
+        _related = metaData.recommendedVideos?.length
+          ? metaData.recommendedVideos : streamRelated;
         _relatedVideos = _related;
         renderRelated(_related);
 
@@ -1115,13 +1119,14 @@ async function initWatch(videoId) {
             if (_upgradeGen !== _reloadGen) return;
             if (!invMeta || invMeta.error) return;
             renderVideoInfo(invMeta, videoId);
-            const _invRelated = invMeta.recommendedVideos || [];
+            const _invRelated = invMeta.recommendedVideos?.length
+              ? invMeta.recommendedVideos : streamRelated;
             _relatedVideos = _invRelated;
             _related = _invRelated;
             renderRelated(_invRelated);
           }).catch(() => {});
         }
-      } else {
+      } else if (streamRelated.length === 0) {
         document.getElementById('infoSkeleton').hidden = true;
         document.getElementById('videoInfo').removeAttribute('hidden');
         document.getElementById('watchTitle').textContent = '情報を取得できませんでした';

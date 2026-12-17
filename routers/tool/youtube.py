@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, HTMLResponse
 
-from core import templates
+from choco.settings import template_path
+from choco.templating import templates
 
 router = APIRouter()
 
@@ -21,7 +22,7 @@ _WISTA_AUTO_HOME = (
 def _get_wista_html() -> str:
     global _WISTA_HTML_CACHE
     if _WISTA_HTML_CACHE is None:
-        with open("templates/tool/youtube/wista.html", "r", encoding="utf-8") as f:
+        with template_path("tool", "youtube", "wista.html").open(encoding="utf-8") as f:
             html = f.read()
         html = html.replace('basename:t="/"', 'basename:t="/tool/youtube/wista"', 1)
         html = html.replace("<head>", "<head>" + _WISTA_AUTO_HOME, 1)
@@ -41,32 +42,32 @@ async def tool_youtube(request: Request):
 
 @router.get("/tool/youtube/sia")
 async def tool_youtube_sia():
-    return FileResponse("templates/tool/youtube/sia-tube.html", media_type="text/html")
+    return FileResponse(template_path("tool", "youtube", "sia-tube.html"), media_type="text/html")
 
 
 @router.get("/tool/youtube/xerox")
 async def tool_youtube_xerox():
-    return FileResponse("templates/tool/youtube/xerox.html", media_type="text/html")
+    return FileResponse(template_path("tool", "youtube", "xerox.html"), media_type="text/html")
 
 
 @router.get("/tool/youtube/light")
 async def tool_youtube_light():
-    return FileResponse("templates/tool/youtube/light.html", media_type="text/html")
+    return FileResponse(template_path("tool", "youtube", "light.html"), media_type="text/html")
 
 
 @router.get("/tool/youtube/nakayosi")
 async def tool_youtube_nakayosi():
-    return FileResponse("templates/tool/youtube/nakayosi.html", media_type="text/html")
+    return FileResponse(template_path("tool", "youtube", "nakayosi.html"), media_type="text/html")
 
 
 @router.get("/tool/youtube/uowtube")
 async def tool_youtube_uowtube():
-    return FileResponse("templates/tool/youtube/uowtube.html", media_type="text/html")
+    return FileResponse(template_path("tool", "youtube", "uowtube.html"), media_type="text/html")
 
 
 @router.get("/tool/youtube/ikura")
 async def tool_youtube_ikura():
-    return FileResponse("templates/tool/youtube/ikura.html", media_type="text/html")
+    return FileResponse(template_path("tool", "youtube", "ikura.html"), media_type="text/html")
 
 
 @router.get("/tool/youtube/wista")

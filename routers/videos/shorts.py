@@ -5,7 +5,8 @@ import httpx
 from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from core import INNERTUBE_BASE, get_client
+from choco.http_client import get_client
+from choco.settings import INNERTUBE_BASE, XEROXYT_APIS, YOUTUBEI_INSTANCES
 
 router = APIRouter()
 
@@ -113,13 +114,6 @@ async def innertube_shorts_search_cont(contKey: str = Query(...)):
 
 
 # ── XeroxYT shorts search (SSE) ───────────────────────────────────────────────
-
-XEROXYT_APIS = [
-    "https://xeroxyt-nt-apiv1-0ydt.onrender.com",
-    "https://xeroxyt-nt-apiv1-5vsz.onrender.com",
-    "https://xeroxyt-nt-apiv1-m28t.onrender.com",
-]
-
 
 def _parse_duration_text(text: str) -> int:
     """Parse duration text like '0:53' or '1:23:04' into total seconds."""
@@ -287,7 +281,7 @@ def _is_xeroxyt_short(item: dict) -> bool:
 
 # ── チョコAPI shorts search proxy ────────────────────────────────────────────
 
-CHOCO_API_BASE = "https://choco-yt-node-api.onrender.com/yj/search"
+CHOCO_API_BASE = f"{YOUTUBEI_INSTANCES[0]}/yj/search"
 
 
 def _parse_choco_view_count(raw: str) -> int:
@@ -375,14 +369,15 @@ async def xeroxyt_shorts_search_stream(q: str = Query(...)):
 
     async def generate():
         seen: set[str] = set()
-        async with httpx.AsyncClient() as client:
-            coros = [
-                fetch_one(client, base, search_q, page)
-                for base in XEROXYT_APIS
-                for search_q in query_variants
-                for page in range(1, 4)
-            ]
-            tasks = [asyncio.ensure_future(c) for c in coros]
+        client = await get_client()
+        coros = [
+            fetch_one(client, base, search_q, page)
+            for base in XEROXYT_APIS
+            for search_q in query_variants
+            for page in range(1, 4)
+        ]
+        tasks = [asyncio.ensure_future(c) for c in coros]
+        try:
             for fut in asyncio.as_completed(tasks):
                 batch = await fut
                 new_items = []
@@ -393,6 +388,10 @@ async def xeroxyt_shorts_search_stream(q: str = Query(...)):
                         new_items.append(normalized)
                 if new_items:
                     yield f"data: {json.dumps({'items': new_items}, ensure_ascii=False)}\n\n"
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
         yield 'data: {"done":true}\n\n'
 
     return StreamingResponse(

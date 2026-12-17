@@ -1,15 +1,16 @@
 import asyncio
 from contextlib import asynccontextmanager
 
-import httpx
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.responses import RedirectResponse
-from fastapi.responses import FileResponse
 
-import core
+from choco.http_client import close_client, get_client
+from choco.keepalive import periodic_keepalive
+from choco.settings import PHOTO_DIR, STATIC_DIR, template_path
 from routers import pages, static
 from routers.proxy import proxy, thumb
 from routers.videos import watch, channel, shorts, search, download
@@ -20,7 +21,6 @@ from routers.tool import proxy as tool_proxy
 
 AUTH_COOKIE_NAME = "choco_auth"
 AUTH_COOKIE_VALUE = "choco_session_ok"
-CF_WORKER_URL = "https://api-nemu.myproxy0108.workers.dev"
 
 # パスを完全一致 or prefix で許可するリスト（ログイン不要）
 _PUBLIC_EXACT = {"/login", "/api/login", "/forgot", "/api/quiz-login", "/whats", "/version"}
@@ -40,16 +40,14 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    core.http_client = httpx.AsyncClient(
-        timeout=core._CLIENT_TIMEOUT,
-        limits=core._CLIENT_LIMITS,
-        follow_redirects=True,
-    )
-    task = asyncio.create_task(core._periodic_keepalive())
-    yield
-    task.cancel()
-    await asyncio.gather(task, return_exceptions=True)
-    await core.http_client.aclose()
+    await get_client()
+    task = asyncio.create_task(periodic_keepalive())
+    try:
+        yield
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await close_client()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -68,8 +66,8 @@ app.include_router(tool_game.router)
 app.include_router(tool_programing.router)
 app.include_router(tool_proxy.router)
 
-app.mount("/static", StaticFiles(directory="templates/static"), name="static")
-app.mount("/photo", StaticFiles(directory="photo"), name="photo")
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+app.mount("/photo", StaticFiles(directory=PHOTO_DIR), name="photo")
 # ↓wistaのサーバー認証偽装（必ず一番最後）
 @app.get("/{full_path:path}")
 async def spa_fallback(full_path: str):
@@ -85,7 +83,7 @@ async def spa_fallback(full_path: str):
         or full_path.endswith(".map")
     ):
         return Response(status_code=404)
-    return FileResponse("templates/tool/youtube/wista.html")
+    return FileResponse(template_path("tool", "youtube", "wista.html"))
 
 class StaticCacheMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):

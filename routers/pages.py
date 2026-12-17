@@ -1,28 +1,28 @@
-import asyncio
 import json
 
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.responses import RedirectResponse
 
-import core
-from core import templates
-from routers.videos.watch import _EDU_PARAMS_CACHE
+from choco.edu_params import cached_edu_params
+from choco.http_client import get_client
+from choco.keepalive import remember_self_url, schedule_linkup_ping
+from choco.settings import ACCESS_COUNTER_URL, APP_VERSION, template_path
+from choco.templating import templates
 
 HARDCODED_PASSWORD = "choco"
 AUTH_COOKIE_NAME = "choco_auth"
 AUTH_COOKIE_VALUE = "choco_session_ok"
 WELCOME_COOKIE_NAME = "choco_welcome_seen"
-CURRENT_VERSION = "1.42"
+CURRENT_VERSION = APP_VERSION
 
 router = APIRouter()
-
-ACCESS_COUNTER_URL = "https://choco-access-counter.onrender.com/api/count"
 
 
 async def _fetch_access_count() -> int:
     try:
-        resp = await core.http_client.get(
+        client = await get_client()
+        resp = await client.get(
             ACCESS_COUNTER_URL,
             headers={
                 "Cache-Control": "no-store, no-cache",
@@ -40,9 +40,8 @@ async def _fetch_access_count() -> int:
 @router.get("/")
 async def index_page(request: Request):
     self_url = str(request.base_url).rstrip("/")
-    if not core._keepalive_self_url:
-        core._keepalive_self_url = self_url
-    asyncio.create_task(core._ping_keepalive(self_url))
+    remember_self_url(self_url)
+    schedule_linkup_ping(self_url)
     access_count = await _fetch_access_count()
     return templates.TemplateResponse(request, "index.html", {"access_count": access_count})
 
@@ -64,8 +63,7 @@ async def watch_page(request: Request):
 
 @router.get("/shorts/{video_id}")
 async def shorts_page(request: Request, video_id: str):
-    cached = _EDU_PARAMS_CACHE.get("data")
-    edu_params_json = json.dumps(cached["json"] if cached else [])
+    edu_params_json = json.dumps(cached_edu_params())
     return templates.TemplateResponse(request, "shorts.html", {"edu_params_json": edu_params_json})
 
 
@@ -195,9 +193,9 @@ async def logout():
 
 @router.get("/chat")
 async def chat_page():
-    return FileResponse("templates/chat-page.html")
+    return FileResponse(template_path("chat-page.html"))
 
 
 @router.get("/chat-raw")
 async def chat_raw():
-    return FileResponse("templates/chat-test.html")
+    return FileResponse(template_path("chat-test.html"))

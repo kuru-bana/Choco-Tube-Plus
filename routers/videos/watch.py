@@ -3,15 +3,19 @@ import base64 as _b64
 import datetime
 import hashlib as _hl
 import os
-import time
-from urllib.parse import quote
+import re
+from urllib.parse import quote, urljoin, urlparse
 
 import httpx
 from fastapi import APIRouter, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from youtube_transcript_api import YouTubeTranscriptApi as _YTA_Class
 
-from core import get_client, proxy_parallel, APP_NAME as _APP_NAME
+from choco.cache import TTLCache
+from choco.edu_params import get_edu_params
+from choco.http_client import create_client, get_client
+from choco.invidious import proxy_parallel
+from choco.settings import APP_NAME as _APP_NAME, PIPED_INSTANCES
 
 router = APIRouter()
 
@@ -66,7 +70,8 @@ async def _rs0(video_id:str):
             le=e;continue
     return JSONResponse({'error':str(le or'no keys configured')},status_code=502)
 
-_ZB_ENC="qwrPVp0apL3Vviw6jITw7IxuTQZvlpBmvaJb3naWAhnKf9gFmhqkpsa+OSX32qf03H8GB2yMiH2ltBGEZJctR8JciFWvXO6smbkhIqXC+uiTbEwVaIfKdqa6Gd1khmsE1UqaVK9B";_ZC:dict={};_ZT=60;_ZF_D=2
+_ZB_ENC="qwrPVp0apL3Vviw6jITw7IxuTQZvlpBmvaJb3naWAhnKf9gFmhqkpsa+OSX32qf03H8GB2yMiH2ltBGEZJctR8JciFWvXO6smbkhIqXC+uiTbEwVaIfKdqa6Gd1khmsE1UqaVK9B";_ZF_D=2
+_zernio_cache: TTLCache[str, str] = TTLCache(default_ttl=60, max_entries=200)
 _ZF_M={1:{"quality":"240p","type":"video-only","codec":"H.264"},2:{"quality":"360p","type":"combined","codec":"H.264"},3:{"quality":"480p","type":"video-only","codec":"H.264"},4:{"quality":"720p","type":"video-only","codec":"H.264"},5:{"quality":"1080p","type":"video-only","codec":"H.264"},6:{"quality":"1080p","type":"video-only","codec":"AV1"},7:{"quality":"1440p","type":"video-only","codec":"AV1"},8:{"quality":"144p","type":"video-only","codec":"H.264"}}
 _z_lock=asyncio.Lock();_z_ready=False;_ZB:str="";_ZUA=bytes([77,111,122,105,108,108,97,47,53,46,48,32,40,88,49,49,59,32,76,105,110,117,120,32,120,56,54,95,54,52,41,32,65,112,112,108,101,87,101,98,75,105,116,47,53,51,55,46,51,54,32,40,75,72,84,77,76,44,32,108,105,107,101,32,71,101,99,107,111,41,32,67,104,114,111,109,101,47,49,52,52,46,48,46,48,46,48,32,83,97,102,97,114,105,47,53,51,55,46,51,54]).decode()
 async def _r0z()->None:
@@ -79,37 +84,35 @@ async def _r0z()->None:
         _dk=_hl.sha256(_n.encode()).digest();_ZB=_decode(_ZB_ENC,_dk);_z_ready=True
 @router.get("/api/zerniostream/{video_id}")
 async def _zs0(video_id:str,formatId:int=_ZF_D):
-    from fastapi.responses import PlainTextResponse
     await _r0z()
     if not _z_ready:return JSONResponse({"error":"unavailable"},status_code=503)
-    _ck=f"{video_id}:{formatId}";_now=time.time();_hit=_ZC.get(_ck)
-    if _hit and _hit["e"]>_now:return PlainTextResponse(_hit["u"])
+    _ck=f"{video_id}:{formatId}";_hit=_zernio_cache.get(_ck)
+    if _hit:return PlainTextResponse(_hit)
     _tu=_ZB+video_id+f"&formatId={formatId}"
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(18.0),follow_redirects=False) as _cl:_rp=await _cl.get(_tu,headers={"User-Agent":_ZUA})
+        async with create_client(timeout=httpx.Timeout(18.0),follow_redirects=False) as _cl:_rp=await _cl.get(_tu,headers={"User-Agent":_ZUA})
         _loc=_rp.headers.get("location","")
         if not _loc:return JSONResponse({"error":f"e{_rp.status_code}"},status_code=502)
-        if len(_ZC)>=200:
-            _oldest=min(_ZC,key=lambda k:_ZC[k]["e"]);_ZC.pop(_oldest,None)
-        _ZC[_ck]={"u":_loc,"e":_now+_ZT};return PlainTextResponse(_loc)
+        _zernio_cache.set(_ck,_loc);return PlainTextResponse(_loc)
     except Exception as _e:return JSONResponse({"error":str(_e)},status_code=500)
 async def _zf1(client:httpx.AsyncClient,video_id:str,fmt:int)->dict:
-    _ck=f"{video_id}:{fmt}";_now=time.time();_hit=_ZC.get(_ck)
-    if _hit and _hit["e"]>_now:return{"formatId":fmt,"url":_hit["u"],**_ZF_M[fmt]}
+    _ck=f"{video_id}:{fmt}";_hit=_zernio_cache.get(_ck)
+    if _hit:return{"formatId":fmt,"url":_hit,**_ZF_M[fmt]}
     try:
         _rp=await client.get(_ZB+video_id+f"&formatId={fmt}",headers={"User-Agent":_ZUA});_loc=_rp.headers.get("location","")
-        if _loc:_ZC[_ck]={"u":_loc,"e":_now+_ZT};return{"formatId":fmt,"url":_loc,**_ZF_M[fmt]}
+        if _loc:_zernio_cache.set(_ck,_loc);return{"formatId":fmt,"url":_loc,**_ZF_M[fmt]}
         return{"formatId":fmt,"url":None,"error":f"e{_rp.status_code}",**_ZF_M[fmt]}
     except Exception as _e:return{"formatId":fmt,"url":None,"error":str(_e),**_ZF_M[fmt]}
 @router.get("/api/zerniostream/{video_id}/all")
 async def _zs1(video_id:str):
     await _r0z()
     if not _z_ready:return JSONResponse([])
-    async with httpx.AsyncClient(timeout=httpx.Timeout(18.0),follow_redirects=False) as _cl:_res=await asyncio.gather(*[_zf1(_cl,video_id,f)for f in _ZF_M])
+    async with create_client(timeout=httpx.Timeout(18.0),follow_redirects=False) as _cl:_res=await asyncio.gather(*[_zf1(_cl,video_id,f)for f in _ZF_M])
     return JSONResponse(list(_res))
 
 
-_SB_ENC="lXdNUHXlzC/W4WYaQXXZSxkcSHmCM5u+OqdAzBu4GA==";_SC:dict={};_ST=60
+_SB_ENC="lXdNUHXlzC/W4WYaQXXZSxkcSHmCM5u+OqdAzBu4GA=="
+_sia_cache: TTLCache[str, dict] = TTLCache(default_ttl=60, max_entries=200)
 _s_lock=asyncio.Lock();_s_ready=False;_SB:str=""
 async def _r0s()->None:
     global _SB,_s_ready
@@ -166,52 +169,24 @@ def _sny(raw:dict)->dict:
 async def _ss0(video_id:str):
     await _r0s()
     if not _s_ready:return JSONResponse({'error':'unavailable'},status_code=503)
-    _ck=f"sia:{video_id}";_now=time.time();_hit=_SC.get(_ck)
-    if _hit and _hit["e"]>_now:return JSONResponse(_hit["d"])
+    _ck=f"sia:{video_id}";_hit=_sia_cache.get(_ck)
+    if _hit:return JSONResponse(_hit)
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(18.0),follow_redirects=True) as _cl:
-            _rp=await _cl.get(_SB+video_id,headers={"User-Agent":_ZUA})
+        _cl=await get_client();_rp=await _cl.get(_SB+video_id,headers={"User-Agent":_ZUA},timeout=httpx.Timeout(18.0))
         if not _rp.is_success:return JSONResponse({'error':f'e{_rp.status_code}'},status_code=502)
         _raw=_rp.json();_res=_sny(_raw)
         if not _res['formatStreams']and not _res['adaptiveFormats']:return JSONResponse({'error':'empty_streams'},status_code=502)
-        if len(_SC)>=200:
-            _oldest=min(_SC,key=lambda k:_SC[k]["e"]);_SC.pop(_oldest,None)
-        _SC[_ck]={"d":_res,"e":_now+_ST};return JSONResponse(_res,headers={'X-Instance-Used':'sia'})
+        _sia_cache.set(_ck,_res);return JSONResponse(_res,headers={'X-Instance-Used':'sia'})
     except Exception as _e:return JSONResponse({'error':str(_e)},status_code=500)
 
 
 # ── Edu params ────────────────────────────────────────────────────────────────
 
-_EDU_PARAMS_URLS = [
-    {"label": "choco-1", "url": "https://raw.githubusercontent.com/choco-1515/About-youtube/refs/heads/main/edu/key1.json"},
-    {"label": "choco-2", "url": "https://raw.githubusercontent.com/choco-1515/About-youtube/refs/heads/main/edu/key2.json"},
-    {"label": "choco-3", "url": "https://raw.githubusercontent.com/choco-1515/About-youtube/refs/heads/main/edu/key3.json"},
-]
-_EDU_PARAMS_CACHE: dict = {}
-_EDU_PARAMS_TTL = 30 * 60
-
 
 @router.get("/api/edu-params")
 async def api_edu_params():
-    now = time.time()
-    cached = _EDU_PARAMS_CACHE.get("data")
-    if cached and now - cached["time"] < _EDU_PARAMS_TTL:
-        return JSONResponse(cached["json"])
     try:
-        client = await get_client()
-        responses = await asyncio.gather(
-            *[client.get(e["url"], timeout=8) for e in _EDU_PARAMS_URLS],
-            return_exceptions=True,
-        )
-        result = []
-        for i, r in enumerate(responses):
-            if isinstance(r, Exception) or not r.is_success:
-                result.append({"label": _EDU_PARAMS_URLS[i]["label"], "value": ""})
-            else:
-                data = r.json()
-                result.append({"label": _EDU_PARAMS_URLS[i]["label"], "value": data.get("value", "")})
-        _EDU_PARAMS_CACHE["data"] = {"json": result, "time": now}
-        return JSONResponse(result)
+        return JSONResponse(await get_edu_params())
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=502)
 
@@ -224,7 +199,7 @@ _YTA = _YTA_Class()
 @router.get("/api/transcript-langs/{video_id}")
 async def transcript_langs(video_id: str):
     try:
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         transcript_list = await loop.run_in_executor(None, lambda: list(_YTA.list(video_id)))
         if transcript_list:
             tracks = [
@@ -266,7 +241,7 @@ async def transcript_langs(video_id: str):
 async def transcript_data(video_id: str, lang: str = "en", source: str = "auto"):
     if source != "invidious":
         try:
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             def _fetch():
                 fetched = _YTA.fetch(video_id, languages=[lang])
                 return [{"text": s.text, "start": s.start, "duration": s.duration} for s in fetched]
@@ -296,7 +271,7 @@ async def transcript_data(video_id: str, lang: str = "en", source: str = "auto")
 @router.get("/api/transcript-translate/{video_id}")
 async def transcript_translate(video_id: str, lang: str = "en", target: str = "ja"):
     try:
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         def _fetch():
             tl = _YTA.list(video_id)
             tr = tl.find_transcript([lang])
@@ -411,119 +386,69 @@ def _piped_to_invidious(piped: dict) -> dict:
 
 
 async def _fetch_piped_info(video_id: str) -> dict | None:
-    for instance in _PIPED_INSTANCES:
+    client = await get_client()
+    for instance in PIPED_INSTANCES:
         try:
-            async with httpx.AsyncClient(
-                timeout=httpx.Timeout(12.0), follow_redirects=True
-            ) as cl:
-                r = await cl.get(f"{instance}/streams/{video_id}")
-                r.raise_for_status()
-                data = r.json()
-                if isinstance(data, dict) and data.get("error"):
-                    continue
-                if not data.get("title"):
-                    continue
-                return _piped_to_invidious(data)
+            r = await client.get(f"{instance}/streams/{video_id}", timeout=httpx.Timeout(12.0))
+            r.raise_for_status()
+            data = r.json()
+            if isinstance(data, dict) and data.get("error"):
+                continue
+            if not data.get("title"):
+                continue
+            return _piped_to_invidious(data)
         except Exception:
             continue
     return None
 
 
-_VIDEOINFO_CACHE: dict = {}
-_VIDEOINFO_TTL = 180
-_VIDEOINFO_MAX = 300
-_videoinfo_inflight: dict = {}
+_videoinfo_cache: TTLCache[str, dict] = TTLCache(default_ttl=600, max_entries=300, copy_values=True)
 
 
-@router.get("/api/videoinfo/{video_id}")
-async def api_video_info(video_id: str, nocache: bool = False):
-    now = time.time()
-    if not nocache:
-        cached = _VIDEOINFO_CACHE.get(video_id)
-        if cached and now - cached["time"] < _VIDEOINFO_TTL:
-            return JSONResponse(cached["data"])
+async def _load_video_info(video_id: str) -> dict:
+    async def _inv() -> dict | None:
+        try:
+            result = await proxy_parallel("video", f"/api/v1/videos/{video_id}")
+            return result["data"]
+        except Exception:
+            return None
 
-        if video_id in _videoinfo_inflight:
-            fut = _videoinfo_inflight[video_id]
-            try:
-                data = await asyncio.shield(fut)
-                return JSONResponse(data)
-            except Exception:
-                pass
-
-    loop = asyncio.get_event_loop()
-    fut: asyncio.Future = loop.create_future()
-    if not nocache:
-        _videoinfo_inflight[video_id] = fut
-
+    pending = {asyncio.create_task(_inv()), asyncio.create_task(_fetch_piped_info(video_id))}
+    result = None
     try:
-        async def _inv() -> dict | None:
-            try:
-                result = await proxy_parallel("video", f"/api/v1/videos/{video_id}")
-                return result["data"]
-            except Exception:
-                return None
-
-        inv_task = asyncio.create_task(_inv())
-        piped_task = asyncio.create_task(_fetch_piped_info(video_id))
-
-        pending: set = {inv_task, piped_task}
-        result = None
-
         while pending and result is None:
             done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
             for task in done:
                 try:
-                    r = task.result()
-                    if r is not None:
-                        result = r
-                        break
+                    candidate = task.result()
                 except Exception:
-                    pass
-
+                    continue
+                if candidate is not None:
+                    result = candidate
+                    break
+    finally:
         for task in pending:
             task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+    if result is None:
+        raise LookupError("動画情報の取得に失敗しました")
+    return result
 
-        if result is not None:
-            is_error = isinstance(result, dict) and result.get("error")
-            if not is_error:
-                if len(_VIDEOINFO_CACHE) >= _VIDEOINFO_MAX:
-                    oldest = min(_VIDEOINFO_CACHE, key=lambda k: _VIDEOINFO_CACHE[k]["time"])
-                    _VIDEOINFO_CACHE.pop(oldest, None)
-                _VIDEOINFO_CACHE[video_id] = {"data": result, "time": time.time()}
-            if not fut.done():
-                fut.set_result(result)
-            return JSONResponse(result)
 
-        if not fut.done():
-            fut.set_exception(Exception("fetch failed"))
-            # 「Future exception was never retrieved」警告を防ぐため取得済みとマーク
-            try:
-                fut.exception()
-            except Exception:
-                pass
+@router.get("/api/videoinfo/{video_id}")
+async def api_video_info(video_id: str, nocache: bool = False):
+    try:
+        result = await (_load_video_info(video_id) if nocache else _videoinfo_cache.get_or_load(
+            video_id, lambda: _load_video_info(video_id), cache_if=lambda data: not data.get("error")
+        ))
+    except LookupError:
         return JSONResponse({"error": "動画情報の取得に失敗しました"}, status_code=502)
-
-    except Exception as exc:
-        if not fut.done():
-            fut.set_exception(exc)
-            try:
-                fut.exception()
-            except Exception:
-                pass
-        raise
-    finally:
-        if not nocache:
-            _videoinfo_inflight.pop(video_id, None)
+    return JSONResponse(result)
 
 
 # ── Piped stream ───────────────────────────────────────────────────────────────
 
-_PIPED_INSTANCES = [
-    "https://pipedapi.wireway.ch",
-    "https://api.piped.private.coffee",
-    "https://pipedapi.winscloud.net",
-]
 _PIPED_DAILY_PROXY_LIMIT = 2
 _piped_daily: dict = {"date": "", "ips": {}}
 _piped_lock = asyncio.Lock()
@@ -546,61 +471,58 @@ async def _fetch_piped_streams(video_id: str) -> dict | None:
       3. hls フィールドのHLS URL（音付き、ブラウザ依存）
       4. videoStreams の 360p videoOnly=true（映像のみ、フォールバック）
     """
-    for instance in _PIPED_INSTANCES:
+    client = await get_client()
+    for instance in PIPED_INSTANCES:
         try:
-            async with httpx.AsyncClient(
-                timeout=httpx.Timeout(12.0), follow_redirects=True
-            ) as cl:
-                r = await cl.get(f"{instance}/streams/{video_id}")
-                r.raise_for_status()
-                data = r.json()
-                if isinstance(data, dict) and data.get("error"):
-                    continue
+            r = await client.get(f"{instance}/streams/{video_id}", timeout=httpx.Timeout(12.0))
+            r.raise_for_status()
+            data = r.json()
+            if isinstance(data, dict) and data.get("error"):
+                continue
 
-                video_streams = data.get("videoStreams", [])
-                hls_url: str | None = data.get("hls") or None
+            video_streams = data.get("videoStreams", [])
+            hls_url: str | None = data.get("hls") or None
 
-                # 1) 音付き MP4 / MPEG_4（LBRY・通常配信など）
-                combined_url: str | None = None
+            # 1) 音付き MP4 / MPEG_4（LBRY・通常配信など）
+            combined_url: str | None = None
+            for s in video_streams:
+                fmt = s.get("format", "").upper()
+                if not s.get("videoOnly", True) and fmt in ("MP4", "MPEG_4", "MPEG4"):
+                    combined_url = s["url"]
+                    break
+            # 2) 音付き 任意形式（HLS 除く）
+            if not combined_url:
                 for s in video_streams:
                     fmt = s.get("format", "").upper()
-                    if not s.get("videoOnly", True) and fmt in ("MP4", "MPEG_4", "MPEG4"):
+                    if not s.get("videoOnly", True) and fmt not in ("HLS", ""):
                         combined_url = s["url"]
                         break
-                # 2) 音付き 任意形式（HLS 除く）
-                if not combined_url:
-                    for s in video_streams:
-                        fmt = s.get("format", "").upper()
-                        if not s.get("videoOnly", True) and fmt not in ("HLS", ""):
-                            combined_url = s["url"]
-                            break
-                # 3) audioStreams が空でも videoOnly=false なら音付きとして扱う
-                if not combined_url and not data.get("audioStreams"):
-                    for s in video_streams:
-                        if not s.get("videoOnly", True):
-                            combined_url = s["url"]
-                            break
-
-                # 3) 360p 映像のみフォールバック
-                fallback_url: str | None = None
+            # 3) audioStreams が空でも videoOnly=false なら音付きとして扱う
+            if not combined_url and not data.get("audioStreams"):
                 for s in video_streams:
-                    if "360" in str(s.get("quality", "")) and s.get("videoOnly", True):
-                        fallback_url = s["url"]
+                    if not s.get("videoOnly", True):
+                        combined_url = s["url"]
                         break
 
-                if not combined_url and not hls_url and not fallback_url:
-                    continue
+            # 3) 360p 映像のみフォールバック
+            fallback_url: str | None = None
+            for s in video_streams:
+                if "360" in str(s.get("quality", "")) and s.get("videoOnly", True):
+                    fallback_url = s["url"]
+                    break
 
-                return {
-                    "combined_url": combined_url,
-                    "hls_url": hls_url,
-                    "fallback_url": fallback_url,
-                    "instance": instance,
-                }
+            if not combined_url and not hls_url and not fallback_url:
+                continue
+
+            return {
+                "combined_url": combined_url,
+                "hls_url": hls_url,
+                "fallback_url": fallback_url,
+                "instance": instance,
+            }
         except Exception:
             continue
     return None
-
 
 @router.get("/api/pipedstream/{video_id}")
 async def api_piped_stream(video_id: str, want_proxy: bool = True, request: Request = None):
@@ -663,8 +585,6 @@ async def api_piped_stream(video_id: str, want_proxy: bool = True, request: Requ
 
 
 def _is_piped_proxy_url_allowed(url: str) -> bool:
-    from urllib.parse import urlparse
-
     parsed = urlparse(url)
     hostname = parsed.hostname or ""
     return (
@@ -684,16 +604,12 @@ def _is_piped_proxy_url_allowed(url: str) -> bool:
 
 def _rewrite_hls_manifest(body: str, base_url: str) -> str:
     """m3u8 内の相対/絶対URLを自プロキシ経由のURLへ書き換える。"""
-    from urllib.parse import urljoin
-
     lines = body.splitlines()
     out_lines: list[str] = []
     for line in lines:
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             if stripped.startswith("#EXT-X-KEY") or stripped.startswith("#EXT-X-MEDIA"):
-                import re
-
                 def _repl(m: "re.Match") -> str:
                     orig = m.group(1)
                     absolute = urljoin(base_url, orig)
@@ -709,8 +625,6 @@ def _rewrite_hls_manifest(body: str, base_url: str) -> str:
 
 @router.get("/proxy/piped-stream")
 async def proxy_piped_stream(url: str, request: Request):
-    from fastapi.responses import PlainTextResponse, StreamingResponse
-
     if not _is_piped_proxy_url_allowed(url):
         return JSONResponse({"error": "不正なURL"}, status_code=400)
 
@@ -719,7 +633,7 @@ async def proxy_piped_stream(url: str, request: Request):
     if range_val:
         req_headers["Range"] = range_val
 
-    cl = httpx.AsyncClient(
+    cl = create_client(
         timeout=httpx.Timeout(connect=10.0, read=90.0, write=10.0, pool=5.0),
         follow_redirects=True,
     )
@@ -766,82 +680,3 @@ async def proxy_piped_stream(url: str, request: Request):
             await cl.aclose()
 
     return StreamingResponse(_gen(), status_code=resp.status_code, headers=fwd)
-
-
-# ── Video info (metadata + recommended videos) ────────────────────────────────
-
-_VIDEOINFO_CACHE: dict = {}
-_VIDEOINFO_TTL = 10 * 60  # 10 minutes
-
-
-def _piped_to_invidious_videoinfo(data: dict, video_id: str) -> dict:
-    """Piped /streams/{videoId} レスポンスを Invidious 互換の形式に変換する。"""
-    related = []
-    for s in data.get("relatedStreams") or []:
-        vid = (s.get("url") or "").split("?v=")[-1].split("/")[-1]
-        if not vid:
-            continue
-        related.append({
-            "videoId": vid,
-            "title": s.get("title", ""),
-            "author": s.get("uploaderName", ""),
-            "authorId": (s.get("uploaderUrl") or "").replace("/channel/", ""),
-            "authorThumbnails": [],
-            "lengthSeconds": s.get("duration", 0),
-            "viewCount": s.get("views", 0),
-            "publishedText": s.get("uploadedDate", ""),
-            "videoThumbnails": [{"url": s.get("thumbnail", ""), "width": 0, "height": 0}],
-        })
-
-    uploader_url = data.get("uploaderUrl") or ""
-    author_id = uploader_url.replace("/channel/", "") if "/channel/" in uploader_url else uploader_url
-    avatar_url = data.get("uploaderAvatar") or ""
-
-    return {
-        "videoId": video_id,
-        "title": data.get("title", ""),
-        "description": data.get("description", ""),
-        "viewCount": data.get("views", 0),
-        "likeCount": data.get("likes", 0),
-        "publishedText": data.get("uploadDate", ""),
-        "author": data.get("uploader", ""),
-        "authorId": author_id,
-        "authorThumbnails": [{"url": avatar_url, "width": 48, "height": 48}] if avatar_url else [],
-        "subCountText": "",
-        "subCount": 0,
-        "recommendedVideos": related,
-        "_source": "piped",
-    }
-
-
-async def _fetch_inv_videoinfo(video_id: str) -> dict | None:
-    """Invidious から動画情報を取得する。失敗時は None を返す。"""
-    try:
-        from core import proxy_parallel
-        result = await proxy_parallel("video", f"/api/v1/videos/{video_id}")
-        data = result.get("data", {})
-        if isinstance(data, dict) and data.get("title"):
-            data.setdefault("_source", "invidious")
-            return data
-    except Exception:
-        pass
-    return None
-
-
-async def _fetch_piped_videoinfo(video_id: str) -> dict | None:
-    """Piped から動画情報を取得する。失敗時は None を返す。"""
-    for instance in _PIPED_INSTANCES:
-        try:
-            async with httpx.AsyncClient(
-                timeout=httpx.Timeout(12.0), follow_redirects=True
-            ) as cl:
-                r = await cl.get(f"{instance}/streams/{video_id}")
-                r.raise_for_status()
-                data = r.json()
-                if isinstance(data, dict) and not data.get("error") and data.get("title"):
-                    return _piped_to_invidious_videoinfo(data, video_id)
-        except Exception:
-            continue
-    return None
-
-

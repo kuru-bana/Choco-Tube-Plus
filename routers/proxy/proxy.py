@@ -4,12 +4,21 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from core import (
-    CHANNEL_VIDEO_CATEGORIES, _CH_TAB_RE,
-    _apply_enrichment, _innertube_cont_get, _innertube_cont_set,
-    _innertube_to_invidious, fetch_innertube_continuation,
-    fetch_innertube_videos, get_instances, get_video_back_instances,
-    map_path, proxy_parallel,
+from choco.innertube import (
+    apply_enrichment,
+    fetch_continuation,
+    fetch_videos,
+    get_continuation,
+    set_continuation,
+    to_invidious,
+)
+from choco.invidious import (
+    CHANNEL_TAB_RE,
+    CHANNEL_VIDEO_CATEGORIES,
+    get_instances,
+    get_video_back_instances,
+    map_path,
+    proxy_parallel,
 )
 
 router = APIRouter()
@@ -21,21 +30,21 @@ async def proxy_main(path: str, request: Request):
     app_path = "/" + path + ("?" + qs if qs else "")
     category, invidious_path = map_path(app_path)
 
-    ch_match = _CH_TAB_RE.match(app_path) if category in CHANNEL_VIDEO_CATEGORIES else None
+    ch_match = CHANNEL_TAB_RE.match(app_path) if category in CHANNEL_VIDEO_CATEGORIES else None
     channel_id = ch_match.group(1) if ch_match else None
     tab = ch_match.group(2) if ch_match else None
 
     if ch_match:
         inv_cont_in = request.query_params.get("continuation")
-        innertube_cont_key = _innertube_cont_get(channel_id, tab, inv_cont_in) if inv_cont_in else None
+        innertube_cont_key = get_continuation(channel_id, tab, inv_cont_in) if inv_cont_in else None
 
         invidious_task = asyncio.create_task(
             proxy_parallel(category, invidious_path, prefer_valid_videos=True)
         )
         if innertube_cont_key:
-            innertube_task = asyncio.create_task(fetch_innertube_continuation(innertube_cont_key))
+            innertube_task = asyncio.create_task(fetch_continuation(innertube_cont_key))
         else:
-            innertube_task = asyncio.create_task(fetch_innertube_videos(channel_id, tab))
+            innertube_task = asyncio.create_task(fetch_videos(channel_id, tab))
 
         innertube_result = ([], None)
         try:
@@ -54,7 +63,7 @@ async def proxy_main(path: str, request: Request):
 
         if isinstance(inv_result, Exception):
             if innertube_items:
-                fallback = _innertube_to_invidious(innertube_items, channel_id)
+                fallback = to_invidious(innertube_items, channel_id)
                 return JSONResponse(fallback if tab == "latest" else {"videos": fallback, "continuation": None})
             return JSONResponse({"error": str(inv_result)}, status_code=502)
 
@@ -62,9 +71,9 @@ async def proxy_main(path: str, request: Request):
             inv_data = inv_result["data"]
             inv_cont_out = inv_data.get("continuation") if isinstance(inv_data, dict) else None
             if inv_cont_out:
-                _innertube_cont_set(channel_id, tab, inv_cont_out, new_innertube_cont_key)
+                set_continuation(channel_id, tab, inv_cont_out, new_innertube_cont_key)
 
-        data = _apply_enrichment(inv_result["data"], innertube_items, channel_id)
+        data = apply_enrichment(inv_result["data"], innertube_items, channel_id)
         return JSONResponse(data)
 
     try:

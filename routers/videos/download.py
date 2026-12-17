@@ -3,7 +3,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from core import get_client
+from choco.http_client import get_client
 
 router = APIRouter()
 

@@ -1,35 +1,26 @@
 import random
-import time
 
 import httpx
 from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
 
-from core import get_client
+from choco.cache import TTLCache
+from choco.http_client import get_client
+from choco.settings import PIPED_INSTANCES, PIPED_INSTANCE_URLS, YOUTUBEI_INSTANCES
 
 router = APIRouter()
 
 # ── Piped search / suggestions ────────────────────────────────────────────────
 
-_PIPED_FALLBACK_INSTANCES = [
-    "https://pipedapi.wireway.ch",
-    "https://api.piped.private.coffee",
-    "https://pipedapi.winscloud.net",
-]
-_PIPED_INSTANCE_URLS = {
-    "search":      "https://raw.githubusercontent.com/kuru-bana/yt-data/main/piped/search.json",
-    "suggestions": "https://raw.githubusercontent.com/kuru-bana/yt-data/main/piped/suggestions.json",
-}
-_PIPED_INSTANCE_CACHE: dict = {}
-_PIPED_INSTANCE_TTL = 10 * 60
+_piped_instance_cache: TTLCache[str, list[str]] = TTLCache(
+    default_ttl=10 * 60,
+    max_entries=2,
+    copy_values=True,
+)
 
 
-async def _get_piped_instances(endpoint: str) -> list[str]:
-    now = time.time()
-    cached = _PIPED_INSTANCE_CACHE.get(endpoint)
-    if cached and now - cached["time"] < _PIPED_INSTANCE_TTL:
-        return cached["instances"]
-    url = _PIPED_INSTANCE_URLS.get(endpoint)
+async def _load_piped_instances(endpoint: str) -> list[str]:
+    url = PIPED_INSTANCE_URLS.get(endpoint)
     if url:
         try:
             client = await get_client()
@@ -37,13 +28,18 @@ async def _get_piped_instances(endpoint: str) -> list[str]:
             if resp.is_success:
                 data = resp.json()
                 instances = data.get("working_instances", [])
-                if instances:
-                    _PIPED_INSTANCE_CACHE[endpoint] = {"instances": instances, "time": now}
-                    return instances
+                if isinstance(instances, list) and instances:
+                    return [str(instance).rstrip("/") for instance in instances]
         except Exception:
             pass
-    _PIPED_INSTANCE_CACHE[endpoint] = {"instances": _PIPED_FALLBACK_INSTANCES[:], "time": now}
-    return _PIPED_FALLBACK_INSTANCES[:]
+    return list(PIPED_INSTANCES)
+
+
+async def _get_piped_instances(endpoint: str) -> list[str]:
+    return await _piped_instance_cache.get_or_load(
+        endpoint,
+        lambda: _load_piped_instances(endpoint),
+    )
 
 
 def _normalize_piped_item(item: dict) -> dict | None:
@@ -102,13 +98,8 @@ def _normalize_piped_item(item: dict) -> dict | None:
     return None
 
 
-_SEARCH_CACHE: dict = {}
-_SEARCH_TTL = 60
-_SEARCH_MAX = 200
-
-_SUGGEST_CACHE: dict = {}
-_SUGGEST_TTL = 30
-_SUGGEST_MAX = 200
+_search_cache: TTLCache[str, dict] = TTLCache(default_ttl=60, max_entries=200)
+_suggest_cache: TTLCache[str, dict] = TTLCache(default_ttl=30, max_entries=200)
 
 
 @router.get("/api/piped-search")
@@ -118,10 +109,9 @@ async def api_piped_search(
     nextpage: str | None = Query(default=None),
 ):
     cache_key = f"{q}:{filter}:{nextpage or ''}"
-    now = time.time()
-    cached = _SEARCH_CACHE.get(cache_key)
-    if cached and now - cached["time"] < _SEARCH_TTL:
-        return JSONResponse(cached["data"])
+    cached = _search_cache.get(cache_key)
+    if cached is not None:
+        return JSONResponse(cached)
 
     instances = await _get_piped_instances("search")
     client = await get_client()
@@ -149,10 +139,7 @@ async def api_piped_search(
                 "_instance": instance,
             }
             if results:
-                if len(_SEARCH_CACHE) >= _SEARCH_MAX:
-                    oldest = min(_SEARCH_CACHE, key=lambda k: _SEARCH_CACHE[k]["time"])
-                    _SEARCH_CACHE.pop(oldest, None)
-                _SEARCH_CACHE[cache_key] = {"data": data, "time": time.time()}
+                _search_cache.set(cache_key, data)
             return JSONResponse(data)
         except Exception as e:
             last_err = e
@@ -161,14 +148,7 @@ async def api_piped_search(
 
 # ── YouTubei.js search ────────────────────────────────────────────────────────
 
-_YJ_INSTANCES = [
-    "https://choco-yt-node-api.onrender.com",
-    "https://node-yt-api-2.onrender.com",
-]
-
-_YJ_CACHE: dict = {}
-_YJ_TTL = 60
-_YJ_MAX = 150
+_yj_cache: TTLCache[str, dict] = TTLCache(default_ttl=60, max_entries=150)
 
 
 def _normalize_yj_item(item: dict) -> dict | None:
@@ -221,12 +201,11 @@ async def api_yj_search(
     filter: str = Query(default="all"),
 ):
     cache_key = f"yj:{q}:{page}:{filter}"
-    now = time.time()
-    cached = _YJ_CACHE.get(cache_key)
-    if cached and now - cached["time"] < _YJ_TTL:
-        return JSONResponse(cached["data"])
+    cached = _yj_cache.get(cache_key)
+    if cached is not None:
+        return JSONResponse(cached)
 
-    instance = random.choice(_YJ_INSTANCES)
+    instance = random.choice(YOUTUBEI_INSTANCES)
     client = await get_client()
     params: dict = {"q": q, "page": page}
     if filter and filter != "all":
@@ -251,10 +230,7 @@ async def api_yj_search(
             "_instance": instance,
         }
         if results:
-            if len(_YJ_CACHE) >= _YJ_MAX:
-                oldest = min(_YJ_CACHE, key=lambda k: _YJ_CACHE[k]["time"])
-                _YJ_CACHE.pop(oldest, None)
-            _YJ_CACHE[cache_key] = {"data": data, "time": time.time()}
+            _yj_cache.set(cache_key, data)
         return JSONResponse(data)
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=502)
@@ -262,10 +238,9 @@ async def api_yj_search(
 
 @router.get("/api/piped-suggestions")
 async def api_piped_suggestions(q: str = Query(...)):
-    now = time.time()
-    cached = _SUGGEST_CACHE.get(q)
-    if cached and now - cached["time"] < _SUGGEST_TTL:
-        return JSONResponse(cached["data"])
+    cached = _suggest_cache.get(q)
+    if cached is not None:
+        return JSONResponse(cached)
 
     instances = await _get_piped_instances("suggestions")
     client = await get_client()
@@ -282,10 +257,7 @@ async def api_piped_suggestions(q: str = Query(...)):
                 continue
             data = resp.json()
             result = {"suggestions": data if isinstance(data, list) else []}
-            if len(_SUGGEST_CACHE) >= _SUGGEST_MAX:
-                oldest = min(_SUGGEST_CACHE, key=lambda k: _SUGGEST_CACHE[k]["time"])
-                _SUGGEST_CACHE.pop(oldest, None)
-            _SUGGEST_CACHE[q] = {"data": result, "time": time.time()}
+            _suggest_cache.set(q, result)
             return JSONResponse(result)
         except Exception as e:
             last_err = e

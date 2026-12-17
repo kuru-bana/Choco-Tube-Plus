@@ -212,7 +212,11 @@ Invidious,Piped,外部のAPIを複数インスタンスにリクエストして�
 ## ファイル構成
 
 ```
-main.py                        # FastAPIサーバー・プロキシロジック
+main.py                        # FastAPIアプリ組み立て・ミドルウェア
+core.py                        # 旧coreモジュール互換用ファサード
+choco/                         # 設定・HTTP・キャッシュ・provider共通処理
+routers/                       # ページ/APIルーター
+tests/                         # リファクタ回帰テスト
 requirements.txt               # Pythonパッケージ依存
 templates/
   base.html                    # 共通レイアウト
@@ -227,6 +231,12 @@ templates/
 ```bash
 pip install -r requirements.txt
 uvicorn main:app --host 0.0.0.0 --port 5000
+```
+
+テスト:
+
+```bash
+python -m unittest discover -s tests -v
 ```
 
 ## ユーザー設定

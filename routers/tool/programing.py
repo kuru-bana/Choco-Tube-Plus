@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Request
-from core import templates
+from choco.templating import templates
 
 router = APIRouter()
 

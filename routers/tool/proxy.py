@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse
-from core import templates
+from choco.templating import templates
 
 router = APIRouter()
 

@@ -1,28 +1,33 @@
 import asyncio
-import time
 
-import httpx
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from core import get_client
+from choco.cache import TTLCache
+from choco.http_client import get_client
+from choco.settings import (
+    APP_NAME,
+    APP_VERSION,
+    CHAT_TOS_FALLBACK_URL,
+    CHAT_TOS_URL,
+    CHAT_URL_JSON_URL,
+    LINKLIST_URL,
+)
 
 router = APIRouter()
 
 
 @router.get("/whats")
 async def whats():
-    return {"name": "choco-tube-plus"}
+    return {"name": APP_NAME}
 
 
 @router.get("/version")
 async def version():
-    return {"ver": "1.48"}
+    return {"ver": APP_VERSION}
 
 
 # ── Link list status ──────────────────────────────────────────────────────────
-
-_LINKLIST_URL = "https://raw.githubusercontent.com/kuru-bana/Link-list/refs/heads/main/choco-tube-plus.json"
 
 
 async def _check_one(url: str) -> dict:
@@ -42,7 +47,7 @@ async def _check_one(url: str) -> dict:
 async def linklist_status():
     try:
         client = await get_client()
-        r = await client.get(_LINKLIST_URL, timeout=10)
+        r = await client.get(LINKLIST_URL, timeout=10)
         r.raise_for_status()
         urls = r.json()
     except Exception as e:
@@ -53,60 +58,57 @@ async def linklist_status():
 
 # ── Choco chat ────────────────────────────────────────────────────────────────
 
-_CHOCO_CHAT_CACHE: dict = {}
-_CHOCO_CHAT_TTL = 30 * 60
+_tos_cache: TTLCache[str, object] = TTLCache(
+    default_ttl=30 * 60,
+    max_entries=1,
+    copy_values=True,
+)
+_chat_url_cache: TTLCache[str, object] = TTLCache(
+    default_ttl=30 * 60,
+    max_entries=1,
+    copy_values=True,
+)
 
 
-_TOS_URL = "https://raw.githubusercontent.com/kuru-bana/choco-chat-tool/refs/heads/main/tos.json"
-_TOS_FALLBACK_URL = "https://cdn.jsdelivr.net/gh/kuru-bana/choco-chat-tool@main/tos.json"
-_TOS_CACHE: dict = {}
-_TOS_TTL = 30 * 60
-
-
-async def _fetch_tos_direct(url: str):
+async def _fetch_json(url: str):
     client = await get_client()
     resp = await client.get(url, timeout=10)
     resp.raise_for_status()
     return resp.json()
 
 
+async def _load_tos():
+    try:
+        return await _fetch_json(CHAT_TOS_URL)
+    except Exception:
+        return await _fetch_json(CHAT_TOS_FALLBACK_URL)
+
+
 @router.get("/api/tos")
 async def api_tos():
-    now = time.time()
-    cached = _TOS_CACHE.get("data")
-    if cached and now - cached["time"] < _TOS_TTL:
-        return JSONResponse(cached["json"])
+    cached = _tos_cache.get("data")
+    if cached is not None:
+        return JSONResponse(cached)
     try:
-        data = await _fetch_tos_direct(_TOS_URL)
-        _TOS_CACHE["data"] = {"json": data, "time": now}
+        data = await _tos_cache.get_or_load("data", _load_tos)
         return JSONResponse(data)
-    except Exception:
-        try:
-            data = await _fetch_tos_direct(_TOS_FALLBACK_URL)
-            _TOS_CACHE["data"] = {"json": data, "time": now}
-            return JSONResponse(data)
-        except Exception as e:
-            if cached:
-                return JSONResponse(cached["json"])
-            return JSONResponse({"error": str(e)}, status_code=502)
+    except Exception as e:
+        stale = _tos_cache.peek_stale("data")
+        if stale is not None:
+            return JSONResponse(stale)
+        return JSONResponse({"error": str(e)}, status_code=502)
 
 
 @router.get("/choco-chat-new")
 async def choco_chat_new():
-    now = time.time()
-    cached = _CHOCO_CHAT_CACHE.get("data")
-    if cached and now - cached["time"] < _CHOCO_CHAT_TTL:
-        return JSONResponse(cached["json"])
+    cached = _chat_url_cache.get("data")
+    if cached is not None:
+        return JSONResponse(cached)
     try:
-        client = await get_client()
-        resp = await client.get(
-            "https://raw.githubusercontent.com/kuru-bana/choco-chat-tool/refs/heads/main/url.json"
+        data = await _chat_url_cache.get_or_load(
+            "data",
+            lambda: _fetch_json(CHAT_URL_JSON_URL),
         )
-        resp.raise_for_status()
-        data = resp.json()
-        _CHOCO_CHAT_CACHE["data"] = {"json": data, "time": now}
         return JSONResponse(data)
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=502)
-
-

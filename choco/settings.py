@@ -27,7 +27,7 @@ def template_path(*parts: str) -> Path:
 
 
 APP_NAME = "choco-tube-plus"
-APP_VERSION = "1.48"
+APP_VERSION = "1.50"
 
 INVIDIOUS_LIST_URL = _env(
     "INVIDIOUS_LIST_URL",

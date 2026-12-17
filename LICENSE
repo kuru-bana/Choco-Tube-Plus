@@ -96,3 +96,114 @@ Copyright (c) 2026 kuru-bana and contributors
    （https://github.com/kuru-bana/choco-tube-plus/issues）にて
    連絡してください。
 3. 本ライセンスは日本法に準拠します。
+
+=====================================================================
+
+Choco-Tube-Plus License 1.0 (English translation)
+==================================================
+
+Copyright (c) 2026 kuru-bana and contributors
+
+This license sets out the terms for using Choco-Tube-Plus
+(the "Software"). By copying, modifying, redistributing, or publicly
+operating the Software, you are deemed to have agreed to this license.
+
+This license applies to works that copy or adapt the Software's code,
+assets, text, or other materials. It does not apply to works created
+independently by merely referring to the Software's ideas, feature
+composition, or concepts. Even in that case, however, credit
+(a statement that Choco-Tube-Plus was referred to, with a link to the
+original repository) is required in principle.
+
+Article 1 (Permitted Use)
+-------------------------
+As long as you comply with this license, the following uses are
+permitted free of charge:
+
+1. Personal use, study, and research
+2. Modification of the source code
+3. Redistribution, with or without modifications
+4. Non-commercial public operation (including making a server
+   publicly accessible)
+
+Article 2 (Attribution Requirement)
+-----------------------------------
+If you redistribute or publicly operate the Software (including
+modified versions), you must display all of the following in a place
+users can reasonably find (such as a README, site footer, or about
+page):
+
+1. A statement that the work is based on Choco-Tube-Plus
+2. The copyright notice
+   (Copyright (c) 2026 kuru-bana and contributors)
+3. A link to the original repository
+   (https://github.com/kuru-bana/choco-tube-plus)
+4. The full text of this license, or a link to it
+
+You may not remove or alter the copyright notice, the credit, or the
+text of this license.
+
+Article 3 (No Renaming or Passing Off)
+--------------------------------------
+1. You may not rename the Software and redistribute or publicly
+   operate it as if it were your own work.
+2. If you publicly operate it under a different name, you must, in
+   addition to the Article 2 notices, clearly state that the original
+   name is Choco-Tube-Plus.
+3. You may not present the modified version or its operation in a way
+   that suggests the Software's authors endorse or recommend it.
+
+Article 4 (No Commercial Use)
+-----------------------------
+Without prior written permission from the copyright holder, you may
+not engage in the following commercial uses:
+
+1. Selling the Software itself, or providing it as a paid service
+2. Public operation that generates revenue through advertising,
+   billing, soliciting donations, or similar means
+3. Use in a for-profit business
+
+Article 5 (Conditions for Modified Versions)
+--------------------------------------------
+1. If you redistribute or publicly operate a modified version, you
+   must publish its source code under the same terms as this license.
+2. You must indicate where you made changes and describe them.
+3. For code you added yourself, you may attach additional license
+   terms in addition to this license. However, this license continues
+   to apply to parts derived from the Software, the additional terms
+   must not conflict with this license, and they may not weaken
+   Article 2 (Attribution Requirement) or Article 3 (No Renaming or
+   Passing Off).
+
+Article 6 (Third-Party Components)
+----------------------------------
+The Software may include libraries, assets, and code owned by third
+parties. Their respective licenses apply to those components, and this
+license does not affect those rights.
+
+Article 7 (No Warranty)
+-----------------------
+The Software is provided "as is", without warranty of any kind,
+express or implied, including merchantability, fitness for a
+particular purpose, and non-infringement. The authors and contributors
+are not liable for any damages arising from the use or inability to
+use the Software.
+
+Article 8 (Termination)
+-----------------------
+If you violate any term of this license, the permission granted under
+it terminates automatically at that point. Permission is restored only
+if you cure the violation and the copyright holder re-grants
+permission in writing.
+
+Article 9 (Miscellaneous)
+-------------------------
+1. All rights not expressly granted by this license are reserved by
+   the copyright holder.
+2. Questions about this license, requests for permission (including
+   for commercial use), objections, or complaints should be directed
+   to the original repository's Issues
+   (https://github.com/kuru-bana/choco-tube-plus/issues).
+3. This license is governed by the laws of Japan.
+4. In the event of any discrepancy between the Japanese and English
+   texts, the Japanese text prevails.

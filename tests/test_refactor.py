@@ -24,7 +24,7 @@ from choco.invidious import _normalize_instances, map_path
 from choco.settings import APP_VERSION, BASE_DIR
 from choco.templating import templates
 from routers import pages
-from routers.videos import channel, watch
+from routers.videos import channel, videoinfo, watch
 
 
 class TTLCacheTests(unittest.IsolatedAsyncioTestCase):
@@ -160,7 +160,7 @@ class RefactorIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     def test_core_facade_and_watch_deduplication(self):
         self.assertIs(core.templates, templates)
-        self.assertEqual(watch._videoinfo_cache.default_ttl, 600)
+        self.assertEqual(videoinfo._videoinfo_cache.default_ttl, 600)
         self.assertFalse(hasattr(watch, "_VIDEOINFO_CACHE"))
         videoinfo_routes = [
             route for route in watch.router.routes if getattr(route, "path", "") == "/api/videoinfo/{video_id}"

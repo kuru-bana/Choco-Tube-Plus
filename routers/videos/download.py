@@ -3,6 +3,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from choco.errors import upstream_error_response
 from choco.http_client import get_client
 
 router = APIRouter()
@@ -33,5 +34,7 @@ async def download(url: str = Query(...), filename: str = Query(default="downloa
             await upstream.aclose()
 
         return StreamingResponse(stream_body(), headers=response_headers)
-    except Exception as e:
-        return JSONResponse({"error": str(e)}, status_code=502)
+    except Exception as exc:
+        return upstream_error_response(
+            "download", "fetch", exc, message="ダウンロードできませんでした"
+        )

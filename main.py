@@ -8,8 +8,10 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.responses import RedirectResponse
 
+from choco.errors import UpstreamError, upstream_error_handler
 from choco.http_client import close_client, get_client
 from choco.keepalive import periodic_keepalive
+from choco.observability import RequestLoggingMiddleware, configure_logging
 from choco.settings import PHOTO_DIR, STATIC_DIR, template_path
 from routers import pages, static
 from routers.proxy import proxy, thumb
@@ -50,7 +52,9 @@ async def lifespan(app: FastAPI):
         await close_client()
 
 
+configure_logging()
 app = FastAPI(lifespan=lifespan)
+app.add_exception_handler(UpstreamError, upstream_error_handler)
 
 app.include_router(proxy.router)
 app.include_router(thumb.router)
@@ -96,3 +100,4 @@ class StaticCacheMiddleware(BaseHTTPMiddleware):
 app.add_middleware(AuthMiddleware)
 app.add_middleware(StaticCacheMiddleware)
 app.add_middleware(GZipMiddleware, minimum_size=500)
+app.add_middleware(RequestLoggingMiddleware)

@@ -214,8 +214,13 @@ Invidious,Piped,外部のAPIを複数インスタンスにリクエストして�
 ```
 main.py                        # FastAPIアプリ組み立て・ミドルウェア
 core.py                        # 旧coreモジュール互換用ファサード
-choco/                         # 設定・HTTP・キャッシュ・provider共通処理
+choco/                         # 設定・HTTP・キャッシュ・エラー/ログ・provider共通処理
 routers/                       # ページ/APIルーター
+  videos/watch.py              # watch系ルーター集約
+  videos/transcript.py         # 字幕
+  videos/piped.py              # Piped動画情報・ストリーム・HLSプロキシ
+  videos/videoinfo.py          # 動画メタデータ
+  videos/shorts*.py            # Shorts検索・provider別正規化
 tests/                         # リファクタ回帰テスト
 requirements.txt               # Pythonパッケージ依存
 templates/
@@ -238,6 +243,8 @@ uvicorn main:app --host 0.0.0.0 --port 5000
 ```bash
 python -m unittest discover -s tests -v
 ```
+
+ログレベルは環境変数 `LOG_LEVEL`（既定 `INFO`）で変更できます。API/proxyリクエストと上流providerの失敗が、クエリ文字列を除いて記録されます。
 
 ## ユーザー設定
 

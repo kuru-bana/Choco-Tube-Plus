@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import copy
+import logging
 
 import httpx
 
 from choco.cache import TTLCache
+from choco.errors import log_upstream_failure
 from choco.http_client import get_client
 from choco.settings import INNERTUBE_BASE
 
@@ -76,7 +78,15 @@ async def fetch_videos(channel_id: str, tab: str) -> tuple[list[dict], str | Non
         )
         response.raise_for_status()
         return extract_videos(response.json())
-    except Exception:
+    except Exception as exc:
+        log_upstream_failure(
+            "innertube",
+            "channel-videos",
+            exc,
+            level=logging.DEBUG,
+            channel_id=channel_id,
+            tab=tab,
+        )
         return [], None
 
 
@@ -90,7 +100,10 @@ async def fetch_continuation(raw_token: str) -> tuple[list[dict], str | None]:
         )
         response.raise_for_status()
         return extract_videos(response.json())
-    except Exception:
+    except Exception as exc:
+        log_upstream_failure(
+            "innertube", "channel-continue", exc, level=logging.DEBUG
+        )
         return [], None
 
 

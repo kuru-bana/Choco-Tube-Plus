@@ -1,3 +1,4 @@
+import logging
 import random
 
 import httpx
@@ -5,6 +6,7 @@ from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
 
 from choco.cache import TTLCache
+from choco.errors import log_upstream_failure, upstream_error_response
 from choco.http_client import get_client
 from choco.settings import PIPED_INSTANCES, PIPED_INSTANCE_URLS, YOUTUBEI_INSTANCES
 
@@ -30,8 +32,14 @@ async def _load_piped_instances(endpoint: str) -> list[str]:
                 instances = data.get("working_instances", [])
                 if isinstance(instances, list) and instances:
                     return [str(instance).rstrip("/") for instance in instances]
-        except Exception:
-            pass
+        except Exception as exc:
+            log_upstream_failure(
+                "piped",
+                "instance-discovery",
+                exc,
+                level=logging.DEBUG,
+                endpoint=endpoint,
+            )
     return list(PIPED_INSTANCES)
 
 
@@ -115,7 +123,6 @@ async def api_piped_search(
 
     instances = await _get_piped_instances("search")
     client = await get_client()
-    last_err = None
     for instance in instances:
         try:
             params: dict = {"q": q, "filter": filter}
@@ -127,7 +134,13 @@ async def api_piped_search(
                 timeout=httpx.Timeout(10.0),
             )
             if not resp.is_success:
-                last_err = Exception(f"HTTP {resp.status_code} from {instance}")
+                log_upstream_failure(
+                    "piped",
+                    "search",
+                    level=logging.DEBUG,
+                    instance=instance,
+                    upstream_status=resp.status_code,
+                )
                 continue
             raw = resp.json()
             items = raw.get("items", [])
@@ -141,9 +154,13 @@ async def api_piped_search(
             if results:
                 _search_cache.set(cache_key, data)
             return JSONResponse(data)
-        except Exception as e:
-            last_err = e
-    return JSONResponse({"error": str(last_err or "all piped instances failed")}, status_code=502)
+        except Exception as exc:
+            log_upstream_failure(
+                "piped", "search", exc, level=logging.DEBUG, instance=instance
+            )
+    return upstream_error_response(
+        "piped", "search", message="検索できませんでした"
+    )
 
 
 # ── YouTubei.js search ────────────────────────────────────────────────────────
@@ -218,7 +235,13 @@ async def api_yj_search(
             timeout=httpx.Timeout(15.0),
         )
         if not resp.is_success:
-            return JSONResponse({"error": f"HTTP {resp.status_code}"}, status_code=502)
+            return upstream_error_response(
+                "youtubei",
+                "search",
+                message="検索できませんでした",
+                instance=instance,
+                upstream_status=resp.status_code,
+            )
         raw = resp.json()
         results_raw = raw.get("results", [])
         results = [r for item in results_raw if (r := _normalize_yj_item(item)) is not None]
@@ -232,8 +255,10 @@ async def api_yj_search(
         if results:
             _yj_cache.set(cache_key, data)
         return JSONResponse(data)
-    except Exception as e:
-        return JSONResponse({"error": str(e)}, status_code=502)
+    except Exception as exc:
+        return upstream_error_response(
+            "youtubei", "search", exc, message="検索できませんでした", instance=instance
+        )
 
 
 @router.get("/api/piped-suggestions")
@@ -244,7 +269,6 @@ async def api_piped_suggestions(q: str = Query(...)):
 
     instances = await _get_piped_instances("suggestions")
     client = await get_client()
-    last_err = None
     for instance in instances:
         try:
             resp = await client.get(
@@ -253,12 +277,24 @@ async def api_piped_suggestions(q: str = Query(...)):
                 timeout=httpx.Timeout(6.0),
             )
             if not resp.is_success:
-                last_err = Exception(f"HTTP {resp.status_code} from {instance}")
+                log_upstream_failure(
+                    "piped",
+                    "suggestions",
+                    level=logging.DEBUG,
+                    instance=instance,
+                    upstream_status=resp.status_code,
+                )
                 continue
             data = resp.json()
             result = {"suggestions": data if isinstance(data, list) else []}
             _suggest_cache.set(q, result)
             return JSONResponse(result)
-        except Exception as e:
-            last_err = e
+        except Exception as exc:
+            log_upstream_failure(
+                "piped",
+                "suggestions",
+                exc,
+                level=logging.DEBUG,
+                instance=instance,
+            )
     return JSONResponse({"suggestions": []})

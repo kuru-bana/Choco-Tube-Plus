@@ -1,9 +1,11 @@
 import asyncio
+import logging
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from choco.cache import TTLCache
+from choco.errors import log_upstream_failure, upstream_error_response
 from choco.http_client import get_client
 from choco.settings import (
     APP_NAME,
@@ -39,7 +41,10 @@ async def _check_one(url: str) -> dict:
             data = r.json()
             return {"url": base, "ver": data.get("ver", "?"), "online": True}
         return {"url": base, "ver": None, "online": False}
-    except Exception:
+    except Exception as exc:
+        log_upstream_failure(
+            "linklist", "version-check", exc, level=logging.DEBUG, instance=base
+        )
         return {"url": base, "ver": None, "online": False}
 
 
@@ -50,8 +55,10 @@ async def linklist_status():
         r = await client.get(LINKLIST_URL, timeout=10)
         r.raise_for_status()
         urls = r.json()
-    except Exception as e:
-        return JSONResponse({"error": str(e)}, status_code=502)
+    except Exception as exc:
+        return upstream_error_response(
+            "linklist", "fetch", exc, message="リンク一覧を取得できませんでした"
+        )
     results = await asyncio.gather(*[_check_one(u) for u in urls])
     return list(results)
 
@@ -80,7 +87,10 @@ async def _fetch_json(url: str):
 async def _load_tos():
     try:
         return await _fetch_json(CHAT_TOS_URL)
-    except Exception:
+    except Exception as exc:
+        log_upstream_failure(
+            "choco-chat", "tos-primary", exc, level=logging.DEBUG
+        )
         return await _fetch_json(CHAT_TOS_FALLBACK_URL)
 
 
@@ -92,11 +102,14 @@ async def api_tos():
     try:
         data = await _tos_cache.get_or_load("data", _load_tos)
         return JSONResponse(data)
-    except Exception as e:
+    except Exception as exc:
         stale = _tos_cache.peek_stale("data")
         if stale is not None:
+            log_upstream_failure("choco-chat", "tos", exc)
             return JSONResponse(stale)
-        return JSONResponse({"error": str(e)}, status_code=502)
+        return upstream_error_response(
+            "choco-chat", "tos", exc, message="利用規約を取得できませんでした"
+        )
 
 
 @router.get("/choco-chat-new")
@@ -110,5 +123,7 @@ async def choco_chat_new():
             lambda: _fetch_json(CHAT_URL_JSON_URL),
         )
         return JSONResponse(data)
-    except Exception as e:
-        return JSONResponse({"error": str(e)}, status_code=502)
+    except Exception as exc:
+        return upstream_error_response(
+            "choco-chat", "url", exc, message="チャットURLを取得できませんでした"
+        )

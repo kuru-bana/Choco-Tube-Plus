@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
+from choco.errors import log_upstream_failure, upstream_error_response
 from choco.http_client import get_client
 from choco.invidious import get_instances
 from choco.settings import INNERTUBE_BASE
@@ -17,8 +18,14 @@ async def api_channel_home(channel_id: str):
         resp = await client.get(f"{INNERTUBE_BASE}/channel/{channel_id}", timeout=15)
         resp.raise_for_status()
         return JSONResponse(resp.json())
-    except Exception as e:
-        return JSONResponse({"error": str(e)}, status_code=502)
+    except Exception as exc:
+        return upstream_error_response(
+            "innertube",
+            "channel-home",
+            exc,
+            message="チャンネル情報を取得できませんでした",
+            channel_id=channel_id,
+        )
 
 
 # ── Instances list ────────────────────────────────────────────────────────────
@@ -39,6 +46,7 @@ async def api_instances():
     # preserving the existing response shape.
     try:
         instances = await get_instances()
-    except Exception:
+    except Exception as exc:
+        log_upstream_failure("invidious", "instances", exc)
         return JSONResponse({"all": {}})
     return JSONResponse({"all": {category: instances for category in _INSTANCE_CATEGORIES}})

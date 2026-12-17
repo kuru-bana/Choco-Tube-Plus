@@ -1,9 +1,11 @@
 import asyncio
+import logging
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from choco.errors import log_upstream_failure, upstream_error_response
 from choco.innertube import (
     apply_enrichment,
     fetch_continuation,
@@ -49,7 +51,15 @@ async def proxy_main(path: str, request: Request):
         innertube_result = ([], None)
         try:
             innertube_result = await asyncio.wait_for(innertube_task, timeout=8.0)
-        except (asyncio.TimeoutError, Exception):
+        except Exception as exc:
+            log_upstream_failure(
+                "innertube",
+                "channel-videos",
+                exc,
+                level=logging.DEBUG,
+                channel_id=channel_id,
+                tab=tab,
+            )
             innertube_result = ([], None)
 
         try:
@@ -65,7 +75,13 @@ async def proxy_main(path: str, request: Request):
             if innertube_items:
                 fallback = to_invidious(innertube_items, channel_id)
                 return JSONResponse(fallback if tab == "latest" else {"videos": fallback, "continuation": None})
-            return JSONResponse({"error": str(inv_result)}, status_code=502)
+            return upstream_error_response(
+                "invidious",
+                "channel-proxy",
+                inv_result,
+                message="チャンネル情報を取得できませんでした",
+                category=category,
+            )
 
         if new_innertube_cont_key:
             inv_data = inv_result["data"]
@@ -79,8 +95,14 @@ async def proxy_main(path: str, request: Request):
     try:
         result = await proxy_parallel(category, invidious_path)
         return JSONResponse(result["data"])
-    except Exception as e:
-        return JSONResponse({"error": str(e)}, status_code=502)
+    except Exception as exc:
+        return upstream_error_response(
+            "invidious",
+            "proxy",
+            exc,
+            message="上流サービスから取得できませんでした",
+            category=category,
+        )
 
 
 @router.get("/proxy/stream/{path:path}")
@@ -94,7 +116,13 @@ async def proxy_stream(path: str, request: Request):
 
         try:
             vb_instances = await get_video_back_instances()
-        except Exception:
+        except Exception as exc:
+            log_upstream_failure(
+                "invidious",
+                "video-back-instances",
+                exc,
+                level=logging.DEBUG,
+            )
             vb_instances = []
         if not vb_instances:
             vb_instances = await get_instances("video")
@@ -107,5 +135,10 @@ async def proxy_stream(path: str, request: Request):
         if result.get("used_instance"):
             headers["X-Instance-Used"] = result["used_instance"]
         return JSONResponse(result["data"], headers=headers)
-    except Exception as e:
-        return JSONResponse({"error": str(e)}, status_code=502)
+    except Exception as exc:
+        return upstream_error_response(
+            "invidious",
+            "stream-proxy",
+            exc,
+            message="ストリーム情報を取得できませんでした",
+        )

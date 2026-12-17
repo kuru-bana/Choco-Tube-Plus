@@ -5,6 +5,7 @@ import httpx
 from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from choco.errors import upstream_error_response
 from choco.http_client import get_client
 
 router = APIRouter()
@@ -32,7 +33,12 @@ async def thumb_proxy(
             fetch_url = f"{fetch_url}{sep}w={w}"
         resp = await client.get(fetch_url, timeout=httpx.Timeout(10.0))
         if not resp.is_success:
-            return JSONResponse({"error": f"upstream {resp.status_code}"}, status_code=502)
+            return upstream_error_response(
+                "thumbnail",
+                "fetch",
+                message="サムネイルを取得できませんでした",
+                upstream_status=resp.status_code,
+            )
         data = resp.content
         ct = resp.headers.get("content-type", "image/jpeg").split(";")[0].strip()
         if fmt == "b64":
@@ -44,5 +50,7 @@ async def thumb_proxy(
             media_type=ct,
             headers={"Cache-Control": "public, max-age=86400", "Access-Control-Allow-Origin": "*"},
         )
-    except Exception as e:
-        return JSONResponse({"error": str(e)}, status_code=502)
+    except Exception as exc:
+        return upstream_error_response(
+            "thumbnail", "fetch", exc, message="サムネイルを取得できませんでした"
+        )

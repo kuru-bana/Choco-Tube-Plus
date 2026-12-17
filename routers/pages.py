@@ -1,10 +1,12 @@
 import json
+import logging
 
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.responses import RedirectResponse
 
 from choco.edu_params import cached_edu_params
+from choco.errors import log_upstream_failure
 from choco.http_client import get_client
 from choco.keepalive import remember_self_url, schedule_linkup_ping
 from choco.settings import ACCESS_COUNTER_URL, APP_VERSION, template_path
@@ -32,8 +34,10 @@ async def _fetch_access_count() -> int:
         )
         if resp.status_code == 200:
             return resp.json().get("count", 0)
-    except Exception:
-        pass
+    except Exception as exc:
+        log_upstream_failure(
+            "access-counter", "fetch", exc, level=logging.DEBUG
+        )
     return 0
 
 

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 
 import httpx
 
 from choco.cache import TTLCache
+from choco.errors import log_upstream_failure
 from choco.http_client import get_client
 from choco.settings import INVIDIOUS_LIST_URL
 
@@ -84,9 +86,12 @@ async def fetch_instance_list() -> list[str]:
             _fetch_instance_list,
             cache_if=bool,
         )
-    except Exception:
+    except Exception as exc:
         stale = _instance_cache.peek_stale("instances")
         if stale:
+            log_upstream_failure(
+                "invidious", "instance-list", exc, level=logging.DEBUG
+            )
             return stale
         raise
     if instances:

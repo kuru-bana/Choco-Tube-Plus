@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import time
 
+from choco.errors import log_upstream_failure
 from choco.http_client import get_client
 from choco.settings import KEEPALIVE_TARGETS, LINKUP_JSON_URL
 
@@ -33,8 +35,14 @@ async def periodic_keepalive() -> None:
         for target in targets:
             try:
                 await client.get(target, timeout=10)
-            except Exception:
-                pass
+            except Exception as exc:
+                log_upstream_failure(
+                    "keepalive",
+                    "ping",
+                    exc,
+                    level=logging.DEBUG,
+                    instance=target,
+                )
         await asyncio.sleep(10 * 60)
 
 
@@ -46,7 +54,10 @@ async def _fetch_linkup_bases() -> list[str]:
         # than strict JSON, so extract URLs instead of requiring valid JSON.
         bases = re.findall(r"https?://[^\s\],'\"]+", response.text)
         return [base.rstrip("/") for base in bases if base]
-    except Exception:
+    except Exception as exc:
+        log_upstream_failure(
+            "keepalive", "linkup-list", exc, level=logging.DEBUG
+        )
         return []
 
 
@@ -57,7 +68,14 @@ async def _ping_linkup(self_url: str) -> None:
             response = await client.get(f"{base}/url={self_url}", timeout=15)
             if response.status_code < 500:
                 return
-        except Exception:
+        except Exception as exc:
+            log_upstream_failure(
+                "keepalive",
+                "linkup-ping",
+                exc,
+                level=logging.DEBUG,
+                instance=base,
+            )
             continue
 
 

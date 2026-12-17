@@ -12,7 +12,7 @@ function initModeBar(videoId) {
   const streamSrcBtn   = document.getElementById('streamSrcBtn');
   const streamSrcPanel = document.getElementById('streamSrcPanel');
   const streamSrcLabel = document.getElementById('streamSrcLabel');
-  const _srcLabels = { auto: '並列', invidious: 'Inv', rapidapi: 'Rapid' };
+  const _srcLabels = { auto: '並列', invidious: 'Inv', rapidapi: 'Rapid', acethinker: 'Ace', freemake: 'Freemake' };
 
   function syncStreamSrcUI(val) {
     if (streamSrcLabel) streamSrcLabel.textContent = _srcLabels[val] || val;

@@ -1,6 +1,8 @@
 function instanceHostname(invInstance) {
   if (!invInstance) return '';
   if (invInstance === 'rapidapi') return 'RapidAPI';
+  if (invInstance === 'acethinker') return 'Acethinker';
+  if (invInstance === 'freemake') return 'Freemake';
   if (invInstance === 'piped') return 'Piped';
   try { return new URL(invInstance).hostname; } catch { return invInstance; }
 }
@@ -9,11 +11,25 @@ async function fetchBestStream(videoId, excludeParam) {
   const invPath = `/api/stream/${videoId}${excludeParam || ''}`;
   const src = (typeof streamSourcePref !== 'undefined') ? streamSourcePref : 'auto';
   if (src === 'invidious') return fetchStream(invPath);
-  if (src === 'rapidapi')  return fetchRapidStream(videoId);
+  if (['rapidapi', 'acethinker', 'freemake'].includes(src)) {
+    return fetchNamedStream(videoId, src);
+  }
 
-  // auto: Invidious・RapidAPI を並列で競争させ最速を使う
-  return Promise.any([fetchStream(invPath), fetchRapidStream(videoId)])
-    .catch(() => fetchStream(invPath));
+  // auto: 全取得元を並列で競争させ最速を使う。ただし通常再生には
+  // 音声付き(formatStreams)が必要なので、それが無い応答
+  // (Freemakeの映像のみ等)は勝ちにしない。
+  const requireCombined = (promise) => promise.then((result) => {
+    if (!result.data.formatStreams || result.data.formatStreams.length === 0) {
+      throw new Error('no combined stream');
+    }
+    return result;
+  });
+  return Promise.any([
+    requireCombined(fetchStream(invPath)),
+    requireCombined(fetchNamedStream(videoId, 'rapidapi')),
+    requireCombined(fetchNamedStream(videoId, 'acethinker')),
+    requireCombined(fetchNamedStream(videoId, 'freemake')),
+  ]).catch(() => fetchStream(invPath));
 }
 
 function setInstanceLabel(invInstance) {

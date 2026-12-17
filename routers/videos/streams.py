@@ -1,6 +1,7 @@
 """All stream acquisition in one place.
 
-Invidious, Piped and Rapid stream endpoints live here so
+Invidious, Piped, Acethinker, Freemake and Rapid stream endpoints
+live here so
 stream work only needs this file.  Shared instance racing stays in
 choco.invidious.proxy_parallel.
 """
@@ -11,7 +12,9 @@ import datetime
 import hashlib as _hl
 import logging
 import os
+import random
 import re
+import uuid
 from urllib.parse import quote, urlencode, urljoin, urlparse
 
 import httpx
@@ -483,6 +486,279 @@ async def proxy_piped_stream(url: str, request: Request):
             await cl.aclose()
 
     return StreamingResponse(_gen(), status_code=resp.status_code, headers=fwd)
+
+
+# ── Acethinker / Freemake streams ────────────────────────────────────────────
+# Both are unofficial downloader APIs.  Their responses are normalized into
+# the Invidious shape ({formatStreams, adaptiveFormats}) the frontend
+# already understands.  formatStreams = combined audio+video (normal mode),
+# adaptiveFormats = video-only / audio-only (HQ mode).
+
+_ace_stream_cache: TTLCache[str, dict | None] = TTLCache(
+    default_ttl=300, max_entries=200, copy_values=True
+)
+_freemake_stream_cache: TTLCache[str, dict | None] = TTLCache(
+    default_ttl=300, max_entries=200, copy_values=True
+)
+
+_BROWSER_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36"
+)
+
+
+def _itag_from_url(url: str) -> str:
+    match = re.search(r"[?&]itag=(\d+)", url or "")
+    return match.group(1) if match else ""
+
+
+def _height_from_label(label: str) -> int:
+    match = re.match(r"(\d+)p", str(label or ""))
+    return int(match.group(1)) if match else 0
+
+
+def _parse_acethinker(data, video_id: str) -> dict | None:
+    """Normalize an Acethinker dlapinewv2 response.
+
+    Real shape: {"res_data": {"title", "duration", "formats": [
+        {"url", "quality": "360p"|"high", "ext", "vcodec", "acodec",
+         "filesize"}]}}.  vcodec/acodec "none" marks video-only/audio-only.
+    """
+    if not isinstance(data, dict):
+        return None
+    res = data.get("res_data")
+    if not isinstance(res, dict):
+        return None
+    duration = _piped_int(res.get("duration"))
+    format_streams: list[dict] = []
+    adaptive: list[dict] = []
+    for fmt in res.get("formats") or []:
+        if not isinstance(fmt, dict) or not fmt.get("url"):
+            continue
+        url = fmt["url"]
+        vcodec = str(fmt.get("vcodec") or "none")
+        acodec = str(fmt.get("acodec") or "none")
+        ext = str(fmt.get("ext") or "mp4").lower()
+        quality = str(fmt.get("quality") or "")
+        itag = _itag_from_url(url)
+        filesize = _piped_int(fmt.get("filesize"))
+        bitrate = str(filesize * 8 // duration) if filesize and duration else "0"
+        if vcodec != "none" and acodec != "none":
+            format_streams.append({
+                "url": url,
+                "itag": itag,
+                "type": "video/mp4",
+                "quality": quality,
+                "qualityLabel": quality,
+                "fps": 30,
+                "size": "",
+                "bitrate": bitrate,
+                "container": "mp4",
+                "encoding": "H.264" if itag == "18" else vcodec,
+            })
+        elif vcodec != "none":
+            adaptive.append({
+                "url": url,
+                "itag": itag,
+                "type": "video/webm" if ext == "webm" else "video/mp4",
+                "quality": quality,
+                "qualityLabel": quality,
+                "fps": 30,
+                "size": "",
+                "bitrate": bitrate,
+                "container": ext,
+                "encoding": vcodec,
+            })
+        elif acodec != "none":
+            adaptive.append({
+                "url": url,
+                "itag": itag,
+                "type": "audio/mp4" if ext in ("m4a", "mp4") else "audio/webm",
+                "quality": quality,
+                "qualityLabel": "",
+                "fps": 0,
+                "size": "",
+                "bitrate": bitrate,
+                "container": ext,
+                "encoding": acodec,
+            })
+    if not format_streams and not adaptive:
+        return None
+    format_streams.sort(
+        key=lambda f: _height_from_label(f["qualityLabel"]), reverse=True
+    )
+    return {
+        "title": res.get("title") or "",
+        "videoId": video_id,
+        "lengthSeconds": duration or None,
+        "formatStreams": format_streams,
+        "adaptiveFormats": adaptive,
+        "_source": "acethinker",
+    }
+
+
+async def _fetch_acethinker_uncached(video_id: str) -> dict | None:
+    client = await get_client()
+    watch_url = f"https://www.youtube.com/watch?v={video_id}"
+    response = await client.get(
+        "https://api.acethinker.ai/downloader/api/dlapinewv2.php",
+        params={"url": watch_url},
+        headers={"User-Agent": _BROWSER_UA, "Accept": "application/json"},
+        timeout=httpx.Timeout(25.0),
+    )
+    response.raise_for_status()
+    return _parse_acethinker(response.json(), video_id)
+
+
+@router.get("/api/acethinkerstream/{video_id}")
+async def api_acethinker_stream(video_id: str):
+    try:
+        result = await _ace_stream_cache.get_or_load(
+            video_id, lambda: _fetch_acethinker_uncached(video_id),
+            cache_if=bool,
+        )
+    except Exception as exc:
+        log_upstream_failure("acethinker", "streams", exc, video_id=video_id)
+        result = None
+    if not result:
+        return upstream_error_response(
+            "acethinker", "streams",
+            message="AcethinkerからストリームURLを取得できませんでした",
+        )
+    return JSONResponse(result, headers={"X-Instance-Used": "acethinker"})
+
+
+def _freemake_headers() -> dict:
+    return {
+        "Accept": "application/json, text/javascript, */*; q=0.01",
+        "Origin": "https://www.freemake.com",
+        "Referer": "https://www.freemake.com/jp/free_video_downloader/",
+        "User-Agent": _BROWSER_UA,
+        "X-Analytics-Header": "UA-18256617-1",
+        "X-CF-Country": "JP",
+        "X-Experiments": (
+            "ss641.disabled;ss644_360p.disabled;ss656.disabled;"
+            "ss661.enabled;cs210.media_element"
+        ),
+        "X-Processing-Id": str(uuid.uuid4()),
+        "X-Remote-Host": "www.freemake.com",
+        "X-Request-Attempt": "1",
+        "X-Session-Id": str(random.randint(0, 2_000_000_000)),
+        "X-User-Browser": "Chrome",
+        "X-User-Id": str(uuid.uuid4()),
+        "X-User-Platform": "Windows x86_64",
+    }
+
+
+def _parse_freemake(data, video_id: str) -> dict | None:
+    """Normalize a Freemake videoinfo response.
+
+    Real shape: {"status": "Success", "metaInfo": {"title", "duration"},
+    "qualities": [{"url", "qualityInfo": {"itag", "format",
+    "qualityLabel", "audioBitrate"}}]}.  itag 18 is combined; other
+    entries are video-only (audioBitrate 0) or audio-only.
+    """
+    if not isinstance(data, dict):
+        return None
+    meta = data.get("metaInfo") or {}
+    duration = _piped_int(meta.get("duration"))
+    format_streams: list[dict] = []
+    adaptive: list[dict] = []
+    seen: set[str] = set()
+    for entry in data.get("qualities") or []:
+        if not isinstance(entry, dict) or not entry.get("url"):
+            continue
+        url = entry["url"]
+        if url in seen:
+            continue
+        seen.add(url)
+        info = entry.get("qualityInfo") or {}
+        itag = str(info.get("itag") or _itag_from_url(url))
+        container = str(info.get("format") or "mp4").lower()
+        label = str(info.get("qualityLabel") or "")
+        abr = _piped_int(info.get("audioBitrate"))
+        if itag == "18":
+            format_streams.append({
+                "url": url,
+                "itag": itag,
+                "type": "video/mp4",
+                "quality": label,
+                "qualityLabel": label or "360p",
+                "fps": 30,
+                "size": "",
+                "bitrate": "0",
+                "container": "mp4",
+                "encoding": "H.264",
+            })
+        elif abr == 0:
+            adaptive.append({
+                "url": url,
+                "itag": itag,
+                "type": "video/webm" if container == "webm" else "video/mp4",
+                "quality": label,
+                "qualityLabel": label,
+                "fps": 30,
+                "size": "",
+                "bitrate": "0",
+                "container": container,
+                "encoding": "H.264" if container == "mp4" else container,
+            })
+        else:
+            adaptive.append({
+                "url": url,
+                "itag": itag,
+                "type": "audio/mp4" if container in ("m4a", "mp4") else "audio/webm",
+                "quality": "",
+                "qualityLabel": "",
+                "fps": 0,
+                "size": "",
+                "bitrate": str(abr * 1000),
+                "container": container,
+                "encoding": "aac" if container in ("m4a", "mp4") else container,
+            })
+    if not format_streams and not adaptive:
+        return None
+    format_streams.sort(
+        key=lambda f: _height_from_label(f["qualityLabel"]), reverse=True
+    )
+    return {
+        "title": meta.get("title") or "",
+        "videoId": video_id,
+        "lengthSeconds": duration or None,
+        "formatStreams": format_streams,
+        "adaptiveFormats": adaptive,
+        "_source": "freemake",
+    }
+
+
+async def _fetch_freemake_uncached(video_id: str) -> dict | None:
+    client = await get_client()
+    response = await client.get(
+        f"https://downloader.freemake.com/api/videoinfo/{video_id}",
+        params={"atn": 1},
+        headers=_freemake_headers(),
+        timeout=httpx.Timeout(15.0),
+    )
+    response.raise_for_status()
+    return _parse_freemake(response.json(), video_id)
+
+
+@router.get("/api/freemakestream/{video_id}")
+async def api_freemake_stream(video_id: str):
+    try:
+        result = await _freemake_stream_cache.get_or_load(
+            video_id, lambda: _fetch_freemake_uncached(video_id),
+            cache_if=bool,
+        )
+    except Exception as exc:
+        log_upstream_failure("freemake", "streams", exc, video_id=video_id)
+        result = None
+    if not result:
+        return upstream_error_response(
+            "freemake", "streams",
+            message="FreemakeからストリームURLを取得できませんでした",
+        )
+    return JSONResponse(result, headers={"X-Instance-Used": "freemake"})
 
 
 # ── Rapid stream ─────────────────────────────────────────────

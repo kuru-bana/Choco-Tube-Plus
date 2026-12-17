@@ -33,7 +33,7 @@ let streamVideoFormats = [];
 let lastNormalStreamSrc = '';
 let cachedInvInstance = null;
 let playerErrorHandler = null;
-let streamSourcePref = ['auto', 'invidious', 'rapidapi'].includes(getSettings().streamSource)
+let streamSourcePref = ['auto', 'invidious', 'rapidapi', 'acethinker', 'freemake'].includes(getSettings().streamSource)
   ? getSettings().streamSource : 'auto';
 
 // ── Transcript state ──

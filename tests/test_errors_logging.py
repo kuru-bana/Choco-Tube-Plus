@@ -174,6 +174,58 @@ class SplitRouterTests(unittest.TestCase):
         self.assertTrue(videoinfo._has_author_icon(full))
         self.assertTrue(videoinfo._has_sub_count(full))
 
+    def test_parse_acethinker_normalizes_formats(self):
+        result = streams._parse_acethinker(
+            {
+                "res_data": {
+                    "title": "T",
+                    "duration": 100,
+                    "formats": [
+                        {"url": "https://rr.example/v?itag=18", "quality": "360p",
+                         "ext": "mp4", "vcodec": "av01.0.01M.08", "acodec": "opus",
+                         "filesize": "1000000"},
+                        {"url": "https://rr.example/v?itag=137", "quality": "1080p",
+                         "ext": "mp4", "vcodec": "avc1.640028", "acodec": "none",
+                         "filesize": "5000000"},
+                        {"url": "https://rr.example/v?itag=140", "quality": "high",
+                         "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2",
+                         "filesize": "1600000"},
+                    ],
+                }
+            },
+            "abcdefghijk",
+        )
+        self.assertEqual(result["_source"], "acethinker")
+        self.assertEqual(len(result["formatStreams"]), 1)
+        self.assertEqual(result["formatStreams"][0]["qualityLabel"], "360p")
+        types = [f["type"] for f in result["adaptiveFormats"]]
+        self.assertEqual(types, ["video/mp4", "audio/mp4"])
+
+    def test_parse_freemake_normalizes_qualities(self):
+        result = streams._parse_freemake(
+            {
+                "status": "Success",
+                "metaInfo": {"title": "T", "duration": 153},
+                "qualities": [
+                    {"url": "https://rr.example/v?itag=137",
+                     "qualityInfo": {"itag": 137, "format": "Mp4",
+                                     "qualityLabel": "1080p", "audioBitrate": 0}},
+                    {"url": "https://rr.example/v?itag=140",
+                     "qualityInfo": {"itag": 140, "format": "M4a",
+                                     "qualityLabel": "", "audioBitrate": 128}},
+                    {"url": "https://rr.example/v?itag=18",
+                     "qualityInfo": {"itag": 18, "format": "Mp4",
+                                     "qualityLabel": "360p", "audioBitrate": 96}},
+                ],
+            },
+            "abcdefghijk",
+        )
+        self.assertEqual(result["_source"], "freemake")
+        self.assertEqual(len(result["formatStreams"]), 1)
+        self.assertEqual(result["formatStreams"][0]["itag"], "18")
+        audio = [f for f in result["adaptiveFormats"] if f["type"] == "audio/mp4"]
+        self.assertEqual(audio[0]["bitrate"], "128000")
+
     def test_shorts_normalizers_after_split(self):
         item = shorts_normalize._normalize_choco_item(
             {"id": "abcdefghijk", "title": "Short", "views": "1.2K views"}

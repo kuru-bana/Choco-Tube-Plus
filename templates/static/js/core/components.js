@@ -462,19 +462,28 @@ async function fetchStream(apiPath) {
   throw lastErr;
 }
 
-async function fetchRapidStream(videoId) {
-  const url = `/api/rapidstream/${encodeURIComponent(videoId)}`;
+const STREAM_SOURCE_ENDPOINTS = {
+  rapidapi: 'rapidstream',
+  acethinker: 'acethinkerstream',
+  freemake: 'freemakestream',
+};
+
+async function fetchNamedStream(videoId, source) {
+  const endpoint = STREAM_SOURCE_ENDPOINTS[source];
+  if (!endpoint) throw new Error(`unknown stream source: ${source}`);
+  const url = `/api/${endpoint}/${encodeURIComponent(videoId)}`;
   let lastErr;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(18000) });
+      const timeoutMs = source === 'acethinker' ? 30000 : 18000;
+      const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         throw new Error(err.error || `HTTP ${res.status}`);
       }
       const data = await res.json();
       if (!data.formatStreams && !data.adaptiveFormats) throw new Error('no stream data');
-      return { data, instanceUrl: 'rapidapi' };
+      return { data, instanceUrl: source };
     } catch (e) {
       lastErr = e;
       if (attempt < 1 && (e.name === 'TimeoutError' || e.name === 'TypeError')) continue;
@@ -482,6 +491,10 @@ async function fetchRapidStream(videoId) {
     }
   }
   throw lastErr;
+}
+
+async function fetchRapidStream(videoId) {
+  return fetchNamedStream(videoId, 'rapidapi');
 }
 
 function copyText(text) {

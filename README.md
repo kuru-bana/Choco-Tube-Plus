@@ -1,5 +1,5 @@
 # Choco-tube-plus
-
+いつも最低限は動くようにしときます。<br>
 YouTubeのプライバシーに配慮したフロントエンド。<br>
 Invidious,Piped,外部のAPIを複数インスタンスにリクエストして高速・安定した動画視聴体験を提供する。<br>
 ## 更新履歴
@@ -128,6 +128,10 @@ Invidious,Piped,外部のAPIを複数インスタンスにリクエストして�
   - xerox開発,xerox-api
 - [@woolisbest様](https://github.com/woolisbest)
   - Wista開発
+
+## LICENSE
+同梱物は各ライセンスに従う(wistaなど)
+
 ## 実装予定機能
 - rapid apiによるストリーム修得
 - 外部apiによるフォールバック

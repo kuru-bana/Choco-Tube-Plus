@@ -152,6 +152,28 @@ class SplitRouterTests(unittest.TestCase):
         )
         self.assertEqual([v["videoId"] for v in related], ["other000000"])
 
+    def test_clean_title_query_strips_decorations(self):
+        self.assertEqual(
+            videoinfo._clean_title_query(
+                "【最新版】辛い時に聞きたいMIMI×Kotohaメドレー"
+            ),
+            "辛い時に聞きたいMIMI Kotohaメドレー",
+        )
+
+    def test_author_icon_and_sub_count_detection(self):
+        empty = {
+            "authorThumbnails": [{"url": "", "width": 32}],
+            "subCountText": "-",
+        }
+        self.assertFalse(videoinfo._has_author_icon(empty))
+        self.assertFalse(videoinfo._has_sub_count(empty))
+        full = {
+            "authorThumbnails": [{"url": "https://example.com/a.jpg"}],
+            "subCount": 4770,
+        }
+        self.assertTrue(videoinfo._has_author_icon(full))
+        self.assertTrue(videoinfo._has_sub_count(full))
+
     def test_shorts_normalizers_after_split(self):
         item = shorts_normalize._normalize_choco_item(
             {"id": "abcdefghijk", "title": "Short", "views": "1.2K views"}

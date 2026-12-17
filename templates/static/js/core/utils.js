@@ -210,8 +210,10 @@ function getThumbnailUrl(videoId) {
 }
 
 function getChannelIconUrl(authorThumbnails) {
-  if (!authorThumbnails || authorThumbnails.length === 0) return '';
-  const small = authorThumbnails.find(t => t.width <= 48) || authorThumbnails[0];
+  // Some instances return authorThumbnails with empty URLs; skip those.
+  const usable = (authorThumbnails || []).filter(t => t && t.url);
+  if (usable.length === 0) return '';
+  const small = usable.find(t => t.width <= 48) || usable[0];
   return wsrv(small.url, 68);
 }
 

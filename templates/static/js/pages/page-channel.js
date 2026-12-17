@@ -124,8 +124,9 @@ function updateSubBtn(btn, authorId, subscribedOverride) {
 }
 
 function getChannelIconUrl(authorThumbnails, size = 68) {
-  if (!authorThumbnails || !authorThumbnails.length) return '';
-  const sorted = [...authorThumbnails].sort((a, b) => (b.width || 0) - (a.width || 0));
+  const usable = (authorThumbnails || []).filter(t => t && t.url);
+  if (!usable.length) return '';
+  const sorted = [...usable].sort((a, b) => (b.width || 0) - (a.width || 0));
   const best = sorted.find(t => (t.width || 0) >= 88) || sorted[0];
   return wsrv(best.url, size);
 }

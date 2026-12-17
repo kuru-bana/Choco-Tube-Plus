@@ -34,7 +34,9 @@ function renderVideoInfo(meta, videoId) {
 
   document.getElementById('channelName').textContent = meta.author || '';
 
-  const subs = meta.subCountText || (meta.subCount ? formatSubs(meta.subCount) : '');
+  const subsText = String(meta.subCountText || '').trim();
+  const subs = (subsText && subsText !== '-' ? subsText : '')
+    || (meta.subCount ? formatSubs(meta.subCount) : '');
   if (subs) {
     document.getElementById('channelSubs').textContent = `登録者 ${subs}`;
   }
@@ -53,12 +55,16 @@ function renderVideoInfo(meta, videoId) {
     };
   }
 
-  if (thumbs && thumbs.length > 0) {
-    showAvatar(getChannelIconUrl(thumbs));
+  const iconUrl = getChannelIconUrl(thumbs);
+  if (iconUrl) {
+    showAvatar(iconUrl);
   } else if (channelId) {
+    // No usable icon in this payload (some instances send empty URLs):
+    // fetch it from the channel endpoint instead of showing a placeholder.
     fetchChannelAvatar(channelId).then(fetchedThumbs => {
       if (!fetchedThumbs || !avatarEl.isConnected) return;
-      showAvatar(getChannelIconUrl(fetchedThumbs));
+      const fetchedUrl = getChannelIconUrl(fetchedThumbs);
+      if (fetchedUrl) showAvatar(fetchedUrl);
     });
   }
 

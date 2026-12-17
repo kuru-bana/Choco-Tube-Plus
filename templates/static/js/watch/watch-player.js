@@ -94,12 +94,7 @@ function setupPlayer(streamData, videoId, instanceUrl) {
     player.addEventListener('error', playerErrorHandler);
   }
 
-  if (instanceUrl === 'zernio') {
-    // Zernio は adaptiveFormats を持たない。HQ状態は watch-controls.js の
-    // setPendingHQMode() + バックグラウンドフェッチ側で管理するため、ここでは触れない。
-  } else {
-    initHQMode(streamData);
-  }
+  initHQMode(streamData);
   setupStreamOnlyBtns();
 }
 

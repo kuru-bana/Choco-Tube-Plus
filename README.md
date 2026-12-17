@@ -218,7 +218,7 @@ choco/                         # 設定・HTTP・キャッシュ・エラー/ロ
 routers/                       # ページ/APIルーター
   videos/watch.py              # watch系ルーター集約
   videos/transcript.py         # 字幕
-  videos/streams.py            # ストリーム取得全部（Invidious/Piped/Rapid/Zernio/Sia）
+  videos/streams.py            # ストリーム取得全部（Invidious/Piped/Rapid）
   videos/piped.py              # Piped動画情報の変換・取得
   videos/videoinfo.py          # 動画メタデータ
   videos/shorts*.py            # Shorts検索・provider別正規化

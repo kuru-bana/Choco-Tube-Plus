@@ -75,7 +75,9 @@ app.mount("/photo", StaticFiles(directory=PHOTO_DIR), name="photo")
 # ↓wistaのサーバー認証偽装（必ず一番最後）
 @app.get("/{full_path:path}")
 async def spa_fallback(full_path: str):
-    from fastapi.responses import Response
+    from fastapi.responses import JSONResponse, Response
+    if full_path.startswith(("api/", "proxy/")):
+        return JSONResponse({"error": "見つかりませんでした"}, status_code=404)
     if (
         full_path.startswith("__replco")
         or full_path.startswith("@")

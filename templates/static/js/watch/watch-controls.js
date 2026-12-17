@@ -1,26 +1,8 @@
 function instanceHostname(invInstance) {
   if (!invInstance) return '';
   if (invInstance === 'rapidapi') return 'RapidAPI';
-  if (invInstance === 'zernio') return 'Zernio';
-  if (invInstance === 'sia') return 'Sia';
   if (invInstance === 'piped') return 'Piped';
   try { return new URL(invInstance).hostname; } catch { return invInstance; }
-}
-
-async function fetchZernioStreamData(videoId) {
-  const res = await fetch(`/api/zerniostream/${encodeURIComponent(videoId)}?formatId=2`, {
-    signal: AbortSignal.timeout(15000)
-  });
-  if (!res.ok) throw new Error(`Zernio HTTP ${res.status}`);
-  const url = (await res.text()).trim();
-  if (!url || !url.startsWith('http')) throw new Error('無効なZernio URL');
-  return {
-    data: {
-      formatStreams: [{ url, quality: '360p', qualityLabel: '360p', container: 'mp4' }],
-      adaptiveFormats: []
-    },
-    instanceUrl: 'zernio'
-  };
 }
 
 async function fetchBestStream(videoId, excludeParam) {
@@ -28,51 +10,10 @@ async function fetchBestStream(videoId, excludeParam) {
   const src = (typeof streamSourcePref !== 'undefined') ? streamSourcePref : 'auto';
   if (src === 'invidious') return fetchStream(invPath);
   if (src === 'rapidapi')  return fetchRapidStream(videoId);
-  if (src === 'zernio')    return fetchZernioStreamData(videoId);
-  if (src === 'sia')       return fetchSiaStream(videoId);
 
-  // auto: Invidious・RapidAPI・Zernio・Sia の4つを並列で競争させ最速を使う
-  const invPromise    = fetchStream(invPath);
-  const rapidPromise  = fetchRapidStream(videoId);
-  const zernioPromise = fetchZernioStreamData(videoId);
-  const siaPromise    = fetchSiaStream(videoId);
-
-  const winner = await Promise.any([zernioPromise, siaPromise, invPromise, rapidPromise])
+  // auto: Invidious・RapidAPI を並列で競争させ最速を使う
+  return Promise.any([fetchStream(invPath), fetchRapidStream(videoId)])
     .catch(() => fetchStream(invPath));
-
-  // Zernio が勝った場合：HQ・音声のみ用に Inv/Rapid の結果をバックグラウンドで待つ
-  // （HQ再生はZernioを一切使わない / 音声のみもZernioは使わない）
-  if (winner.instanceUrl === 'zernio') {
-    if (typeof setPendingHQMode === 'function') setPendingHQMode();
-    const capturedGen = _reloadGen;
-    Promise.any([invPromise, rapidPromise]).then(bgResult => {
-      if (capturedGen !== _reloadGen) return; // 世代が変わっていたら破棄
-      // HQモードをInv/Rapidデータで更新
-      if (typeof initHQMode === 'function') initHQMode(bgResult.data);
-      // HQインスタンスラベルをZernioから実際のソース（inv/rapid）に更新
-      setHQInstanceLabel(bgResult.instanceUrl);
-      // 音声・映像アダプティブフォーマットを更新
-      const adaptiveFormats = bgResult.data.adaptiveFormats || [];
-      const audioFormats = adaptiveFormats
-        .filter(f => f.type?.startsWith('audio/'))
-        .sort((a, b) => (parseInt(b.bitrate) || 0) - (parseInt(a.bitrate) || 0));
-      const videoFormats = adaptiveFormats.filter(f => f.type?.startsWith('video/'));
-      if (audioFormats.length > 0) {
-        streamBestAudioUrl = audioFormats[0].url;
-        streamAudioFormats = audioFormats;
-      }
-      if (videoFormats.length > 0) {
-        streamVideoFormats = videoFormats;
-      }
-      // 音声のみ・映像のみボタンを再描画（音声のみボタンが出現する）
-      if (typeof setupStreamOnlyBtns === 'function') setupStreamOnlyBtns();
-    }).catch(() => {
-      if (capturedGen !== _reloadGen) return;
-      if (typeof setHQModeError === 'function') setHQModeError();
-    });
-  }
-
-  return winner;
 }
 
 function setInstanceLabel(invInstance) {

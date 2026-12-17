@@ -524,19 +524,6 @@ body.page-watch .vctrls-dd-loading {
 }
 /* Speed panel: center-align options */
 body.page-watch #vcSpeedPanel .vctrls-dd-opt { text-align: center; }
-/* Zernio status inside dropdown */
-body.page-watch .vctrls-zernio-status {
-  font-size: 0.68rem;
-  color: rgba(255,255,255,0.45);
-  padding: 0.15rem 0.45rem 0;
-  display: block;
-  min-height: 0;
-}
-body.page-watch .vctrls-zernio-status:empty { display: none; }
-body.page-watch .vctrls-zernio-status--fail { color: #f87171; }
-/* Zernio qual section label spacing */
-body.page-watch #zernioQualBtns .vctrls-dd-label { margin-top: 0.35rem; }
-
 /* Hide cursor while playing with controls hidden */
 body.page-watch .player-wrap.ctrls-playing-hidden { cursor: none; }
 

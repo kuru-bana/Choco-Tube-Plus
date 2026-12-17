@@ -12,34 +12,13 @@ function initModeBar(videoId) {
   const streamSrcBtn   = document.getElementById('streamSrcBtn');
   const streamSrcPanel = document.getElementById('streamSrcPanel');
   const streamSrcLabel = document.getElementById('streamSrcLabel');
-  const _srcLabels = { auto: '並列', invidious: 'Inv', rapidapi: 'Rapid', zernio: 'Zernio' };
-
-  function _isZernioSrc() {
-    return ((typeof streamSourcePref !== 'undefined') ? streamSourcePref : (getSettings().streamSource || 'auto')) === 'zernio';
-  }
-
-  function _applyZernioVisibility(val) {
-    if (!modeStream.classList.contains('active')) return;
-    const _zb  = document.getElementById('zernioBar');
-    const _zqb = document.getElementById('zernioQualBar');
-    const _qb  = document.getElementById('qualityBar');
-    if (val === 'zernio') {
-      if (_qb) _qb.setAttribute('hidden', '');
-      if (_zb) _zb.removeAttribute('hidden');
-      if (typeof setInstanceLabel === 'function') setInstanceLabel('zernio');
-    } else {
-      if (_zb) _zb.setAttribute('hidden', '');
-      if (_zqb) _zqb.setAttribute('hidden', '');
-      if (_qb) _qb.removeAttribute('hidden');
-    }
-  }
+  const _srcLabels = { auto: '並列', invidious: 'Inv', rapidapi: 'Rapid' };
 
   function syncStreamSrcUI(val) {
     if (streamSrcLabel) streamSrcLabel.textContent = _srcLabels[val] || val;
     document.querySelectorAll('.pc-stream-src-item').forEach(item => {
       item.classList.toggle('selected', item.dataset.src === val);
     });
-    _applyZernioVisibility(val);
   }
   window._syncStreamSrcUI = syncStreamSrcUI;
 
@@ -64,11 +43,7 @@ function initModeBar(videoId) {
         syncStreamSrcUI(val);
         streamSrcPanel.hidden = true;
         if (typeof _renderSettingsTab === 'function') _renderSettingsTab();
-        if (val === 'zernio') {
-          // 旧フェッチを無効化してからZernioを起動
-          if (typeof _reloadGen !== 'undefined') _reloadGen++;
-          if (typeof window._zernioActivate === 'function') window._zernioActivate();
-        } else if (typeof reloadAll === 'function') {
+        if (typeof reloadAll === 'function') {
           reloadAll(videoId);
         }
       });
@@ -132,7 +107,6 @@ function initModeBar(videoId) {
     reloadBtn.hidden = true;
     document.getElementById('vctrls').classList.add('vctrls-show');
     setOverlayQualMode('stream');
-    _applyZernioVisibility((typeof streamSourcePref !== 'undefined') ? streamSourcePref : (getSettings().streamSource || 'auto'));
     if (streamAltBarReady) {
       document.getElementById('streamAltBtn').removeAttribute('hidden');
       setInstanceLabel(cachedInvInstance);
@@ -193,10 +167,6 @@ function initModeBar(videoId) {
     document.getElementById('hqBar').removeAttribute('hidden');
     document.getElementById('vctrls').classList.add('vctrls-show');
     setOverlayQualMode('hq');
-    const _zbHQ = document.getElementById('zernioBar');
-    if (_zbHQ) _zbHQ.setAttribute('hidden', '');
-    const _zqbHQ = document.getElementById('zernioQualBar');
-    if (_zqbHQ) _zqbHQ.setAttribute('hidden', '');
     hqActive = true;
     player.removeAttribute('hidden');
     const _hqVidSel = document.getElementById('hqVideoSelect');
@@ -235,10 +205,6 @@ function initModeBar(videoId) {
     document.getElementById('qualityBar').setAttribute('hidden', '');
     document.getElementById('vctrls').classList.remove('vctrls-show');
     setOverlayQualMode('none');
-    const _zbNC = document.getElementById('zernioBar');
-    if (_zbNC) _zbNC.setAttribute('hidden', '');
-    const _zqbNC = document.getElementById('zernioQualBar');
-    if (_zqbNC) _zqbNC.setAttribute('hidden', '');
     const _ncStart = ct > 1 ? `&start=${Math.floor(ct)}` : '';
     const _ncPlay  = ct > 1 || getSettings().autoplay ? 1 : 0;
     const _ncStartSec = ct > 1 ? ct : 0;
@@ -334,10 +300,6 @@ function initModeBar(videoId) {
     document.getElementById('streamAltBtn').setAttribute('hidden', '');
     document.getElementById('qualityBar').setAttribute('hidden', '');
     document.getElementById('hqBar').setAttribute('hidden', '');
-    const _zbEdu = document.getElementById('zernioBar');
-    if (_zbEdu) _zbEdu.setAttribute('hidden', '');
-    const _zqbEdu = document.getElementById('zernioQualBar');
-    if (_zqbEdu) _zqbEdu.setAttribute('hidden', '');
     if (eduBar) eduBar.removeAttribute('hidden');
     document.getElementById('vctrls').classList.remove('vctrls-show');
     setOverlayQualMode('none');
@@ -396,117 +358,7 @@ function initModeBar(videoId) {
     }
   };
 
-  initZernioBar(videoId);
   initPipedMode(videoId);
-}
-
-function initZernioBar(videoId) {
-  const zernioBar      = document.getElementById('zernioBar');
-  const zernioQualBar  = document.getElementById('zernioQualBar');
-  const zernioNormalBtn = document.getElementById('zernioNormalBtn');
-  const zernioVideoBtn  = document.getElementById('zernioVideoBtn');
-  const zernioStatus    = document.getElementById('zernioStatus');
-  const zernioQualBtns  = document.getElementById('zernioQualBtns');
-  if (!zernioBar || !zernioNormalBtn || !zernioVideoBtn) return;
-
-  const player = document.getElementById('videoPlayer');
-  let _zernioLoading = false;
-
-  async function _fetchZernio(formatId) {
-    if (_zernioLoading) return null;
-    _zernioLoading = true;
-    if (zernioStatus) {
-      zernioStatus.textContent = '取得中...';
-      zernioStatus.className = 'pc-alt-status';
-    }
-    try {
-      const res = await fetch(`/api/zerniostream/${encodeURIComponent(videoId)}?formatId=${formatId}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const url = (await res.text()).trim();
-      if (!url || !url.startsWith('http')) throw new Error('無効なURL');
-      if (zernioStatus) zernioStatus.textContent = '';
-      return url;
-    } catch (e) {
-      if (zernioStatus) {
-        zernioStatus.textContent = '取得失敗: ' + e.message;
-        zernioStatus.className = 'pc-alt-status stream-alt-fail';
-      }
-      return null;
-    } finally {
-      _zernioLoading = false;
-    }
-  }
-
-  // 通常ボタン（format 2: 360p 映像＋音声）
-  zernioNormalBtn.addEventListener('click', async () => {
-    if (zernioNormalBtn.classList.contains('active')) return;
-    zernioNormalBtn.classList.add('active');
-    zernioVideoBtn.classList.remove('active');
-    if (zernioQualBar) zernioQualBar.setAttribute('hidden', '');
-    if (zernioQualBtns) zernioQualBtns.querySelectorAll('.quality-btn').forEach(b => b.classList.remove('active'));
-
-    const ct = player.currentTime;
-    const wasPlaying = !player.paused;
-    const url = await _fetchZernio(2);
-    if (!url) { zernioNormalBtn.classList.remove('active'); return; }
-    if (typeof setInstanceLabel === 'function') setInstanceLabel('zernio');
-    player.muted = (typeof volState !== 'undefined') ? volState.muted : false;
-    player.src = url;
-    player.currentTime = ct;
-    if (wasPlaying) player.play().catch(() => {});
-  });
-
-  // 映像のみボタン
-  zernioVideoBtn.addEventListener('click', () => {
-    if (zernioVideoBtn.classList.contains('active')) return;
-    zernioVideoBtn.classList.add('active');
-    zernioNormalBtn.classList.remove('active');
-    if (zernioQualBar) zernioQualBar.removeAttribute('hidden');
-    // 最高画質（最後のボタン = 1440p AV1）を自動選択
-    if (zernioQualBtns) {
-      const bestBtn = zernioQualBtns.querySelector('.quality-btn:last-child');
-      if (bestBtn && !bestBtn.classList.contains('active')) bestBtn.click();
-    }
-  });
-
-  // 外部から通常ストリームを強制取得するための関数（ソース切替時など）
-  window._zernioActivate = async () => {
-    zernioNormalBtn.classList.remove('active');
-    zernioVideoBtn.classList.remove('active');
-    if (zernioQualBar) zernioQualBar.setAttribute('hidden', '');
-    if (zernioQualBtns) zernioQualBtns.querySelectorAll('.quality-btn').forEach(b => b.classList.remove('active'));
-    zernioNormalBtn.click();
-  };
-
-  // Zernioソースが初期選択済みなら通常を自動アクティブ
-  {
-    const _curSrc = (typeof streamSourcePref !== 'undefined') ? streamSourcePref : (getSettings().streamSource || 'auto');
-    if (_curSrc === 'zernio' && !zernioNormalBtn.classList.contains('active') && !zernioVideoBtn.classList.contains('active')) {
-      zernioNormalBtn.click();
-    }
-  }
-
-  // 映像のみ画質ボタン
-  if (zernioQualBtns) {
-    zernioQualBtns.querySelectorAll('.quality-btn').forEach(btn => {
-      const fid = parseInt(btn.dataset.fid, 10);
-      btn.addEventListener('click', async () => {
-        if (btn.classList.contains('active')) return;
-        zernioQualBtns.querySelectorAll('.quality-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-
-        const ct = player.currentTime;
-        const wasPlaying = !player.paused;
-        const url = await _fetchZernio(fid);
-        if (!url) { btn.classList.remove('active'); return; }
-        if (typeof setInstanceLabel === 'function') setInstanceLabel('zernio');
-        player.muted = true;
-        player.src = url;
-        player.currentTime = ct;
-        if (wasPlaying) player.play().catch(() => {});
-      });
-    });
-  }
 }
 
 async function tryAutoplay(videoEl, audioEl) {
@@ -812,7 +664,7 @@ function initPipedMode(videoId) {
 
   // 他プレイヤー・バーを非表示にする
   function _hideOthers() {
-    ['qualityBar','hqBar','eduBar','zernioBar','zernioQualBar',
+    ['qualityBar','hqBar','eduBar',
      'audioTrackBar','videoTrackBar','streamAltBtn'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.setAttribute('hidden', '');
@@ -881,13 +733,14 @@ function initPipedMode(videoId) {
       if (data.error) throw new Error(data.error);
 
       const host = (data.instance || '').replace(/^https?:\/\//, '').split('/')[0];
+      const qualityLabel = data.quality ? ` ${data.quality}` : '';
 
       if (data.mode === 'proxy') {
         const rem = data.remaining;
         _pipedSaveCachedRemaining(rem);
         if (modePiped.classList.contains('active')) {
           const typeLabel = data.stream_type === 'combined' ? '音付き' : (data.stream_type === 'hls' ? 'HLS' : '映像のみ');
-          _showStatus(`Proxy再生中 (${typeLabel}) — 今日残り${rem}回 / ${host}`);
+          _showStatus(`Proxy再生中 (${typeLabel}${qualityLabel}) — 今日残り${rem}回 / ${host}`);
           if (typeof setInstanceLabel === 'function') setInstanceLabel(data.instance || 'piped');
         }
         _playUrl(data.proxy_url, savedTime);
@@ -895,14 +748,21 @@ function initPipedMode(videoId) {
       } else if (data.mode === 'direct') {
         if (modePiped.classList.contains('active')) {
           const typeLabel = data.stream_type === 'combined' ? '音付き' : (data.stream_type === 'hls' ? 'HLS' : '映像のみ');
-          _showStatus(`Direct埋め込み (${typeLabel}) — ${host}`);
+          _showStatus(`Direct埋め込み (${typeLabel}${qualityLabel}) — ${host}`);
           if (typeof setInstanceLabel === 'function') setInstanceLabel(data.instance || 'piped');
         }
         _playUrl(data.url, savedTime);
 
       } else if (data.mode === 'denied') {
         _pipedSaveCachedRemaining(0);
-        if (modePiped.classList.contains('active')) {
+        if (data.url) {
+          if (modePiped.classList.contains('active')) {
+            const typeLabel = data.stream_type === 'combined' ? '音付き' : (data.stream_type === 'hls' ? 'HLS' : '映像のみ');
+            _showStatus(`Proxy制限到達のためDirect再生 (${typeLabel}${qualityLabel}) — ${host}`);
+            if (typeof setInstanceLabel === 'function') setInstanceLabel(data.instance || 'piped');
+          }
+          _playUrl(data.url, savedTime);
+        } else if (modePiped.classList.contains('active')) {
           _showStatus(`制限到達: ${data.message}`, true);
           if (errorEl) errorEl.hidden = false;
           if (errorMsg) errorMsg.textContent = data.message;

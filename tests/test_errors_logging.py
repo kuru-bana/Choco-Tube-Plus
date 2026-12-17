@@ -51,8 +51,8 @@ class SplitRouterTests(unittest.TestCase):
         self.assertIn("/proxy/piped-stream", watch_paths)
         self.assertIn("/proxy/stream/{path:path}", watch_paths)
         self.assertIn("/api/rapidstream/{video_id}", watch_paths)
-        self.assertIn("/api/zerniostream/{video_id}", watch_paths)
-        self.assertIn("/api/siastream/{video_id}", watch_paths)
+        self.assertNotIn("/api/zerniostream/{video_id}", watch_paths)
+        self.assertNotIn("/api/siastream/{video_id}", watch_paths)
         self.assertEqual(
             shorts_paths,
             [
@@ -86,6 +86,58 @@ class SplitRouterTests(unittest.TestCase):
             "https://proxy.example/video/index.m3u8",
         )
         self.assertIn("/proxy/piped-stream?url=https%3A//proxy.example", manifest)
+
+    def test_piped_stream_candidates_use_real_response_shape(self):
+        result = streams._parse_piped_streams(
+            {
+                "title": "Title",
+                "duration": 213,
+                "livestream": False,
+                "hls": None,
+                "dash": None,
+                "videoStreams": [
+                    {"url": "https://player.odycdn.com/video.mp4", "quality": "LBRY",
+                     "format": "MP4", "videoOnly": False, "height": 0, "bitrate": 0},
+                    {"url": "https://player.odycdn.com/video.m3u8", "quality": "LBRY HLS",
+                     "format": "HLS", "videoOnly": False},
+                    {"url": "https://proxy.piped.private.coffee/videoplayback",
+                     "quality": "360p", "format": "MPEG_4", "videoOnly": False,
+                     "itag": 18},
+                    {"url": "not-a-url", "quality": "720p", "format": "MP4",
+                     "videoOnly": False},
+                ],
+                "audioStreams": [],
+            },
+            "https://api.piped.private.coffee",
+        )
+        self.assertEqual(result["candidates"][0]["quality"], "LBRY")
+        self.assertEqual(result["candidates"][0]["stream_type"], "combined")
+        self.assertEqual(result["candidates"][1]["quality"], "360p")
+        self.assertEqual(result["candidates"][2]["stream_type"], "hls")
+        self.assertEqual(result["duration"], 213)
+
+    def test_piped_adaptive_only_keeps_audio_candidate(self):
+        result = streams._parse_piped_streams(
+            {
+                "videoStreams": [
+                    {"url": "https://proxy.example/v720", "quality": "720p",
+                     "format": "MP4", "videoOnly": True, "height": 720,
+                     "codec": "avc1.64001f", "bitrate": 2_000_000},
+                    {"url": "https://proxy.example/v360", "quality": "360p",
+                     "format": "MP4", "videoOnly": True, "height": 360},
+                ],
+                "audioStreams": [
+                    {"url": "https://proxy.example/audio", "quality": "128kbps",
+                     "format": "M4A", "bitrate": 128_000},
+                ],
+            },
+            "https://piped.example",
+        )
+        candidate = streams._select_piped_candidate(result, want_proxy=False)
+        metadata = streams._piped_response_metadata(result, candidate)
+        self.assertEqual(candidate["quality"], "720p")
+        self.assertFalse(metadata["has_audio"])
+        self.assertEqual(metadata["audio_url"], "https://proxy.example/audio")
 
     def test_shorts_normalizers_after_split(self):
         item = shorts_normalize._normalize_choco_item(

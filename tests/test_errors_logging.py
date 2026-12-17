@@ -15,7 +15,7 @@ for _name in (
     os.environ.pop(_name, None)
 
 from choco.errors import upstream_error_response
-from routers.videos import piped, shorts, shorts_normalize, transcript, videoinfo, watch
+from routers.videos import piped, shorts, shorts_normalize, streams, transcript, videoinfo, watch
 
 
 class ErrorResponseTests(unittest.TestCase):
@@ -49,6 +49,10 @@ class SplitRouterTests(unittest.TestCase):
         self.assertIn("/api/transcript-langs/{video_id}", watch_paths)
         self.assertIn("/api/pipedstream/{video_id}", watch_paths)
         self.assertIn("/proxy/piped-stream", watch_paths)
+        self.assertIn("/proxy/stream/{path:path}", watch_paths)
+        self.assertIn("/api/rapidstream/{video_id}", watch_paths)
+        self.assertIn("/api/zerniostream/{video_id}", watch_paths)
+        self.assertIn("/api/siastream/{video_id}", watch_paths)
         self.assertEqual(
             shorts_paths,
             [
@@ -61,7 +65,8 @@ class SplitRouterTests(unittest.TestCase):
         self.assertIs(shorts._normalize_choco_item, shorts_normalize._normalize_choco_item)
         self.assertTrue(hasattr(transcript, "transcript_langs"))
         self.assertTrue(hasattr(videoinfo, "api_video_info"))
-        self.assertTrue(hasattr(piped, "api_piped_stream"))
+        self.assertTrue(hasattr(streams, "api_piped_stream"))
+        self.assertTrue(hasattr(streams, "proxy_stream"))
 
     def test_piped_helpers_after_split(self):
         converted = piped._piped_to_invidious(
@@ -76,7 +81,7 @@ class SplitRouterTests(unittest.TestCase):
         self.assertEqual(converted["authorId"], "UC123")
         self.assertEqual(converted["_source"], "piped")
 
-        manifest = piped._rewrite_hls_manifest(
+        manifest = streams._rewrite_hls_manifest(
             "#EXTM3U\nsegment.ts\n",
             "https://proxy.example/video/index.m3u8",
         )

@@ -1,6 +1,5 @@
 import asyncio
 import logging
-from urllib.parse import urlencode
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
@@ -17,8 +16,6 @@ from choco.innertube import (
 from choco.invidious import (
     CHANNEL_TAB_RE,
     CHANNEL_VIDEO_CATEGORIES,
-    get_instances,
-    get_video_back_instances,
     map_path,
     proxy_parallel,
 )
@@ -102,43 +99,4 @@ async def proxy_main(path: str, request: Request):
             exc,
             message="上流サービスから取得できませんでした",
             category=category,
-        )
-
-
-@router.get("/proxy/stream/{path:path}")
-async def proxy_stream(path: str, request: Request):
-    try:
-        params = dict(request.query_params)
-        exclude_list = [s.strip() for s in params.pop("exclude", "").split(",") if s.strip()]
-        qs = urlencode(params) if params else ""
-        app_path = "/" + path + ("?" + qs if qs else "")
-        _, invidious_path = map_path(app_path)
-
-        try:
-            vb_instances = await get_video_back_instances()
-        except Exception as exc:
-            log_upstream_failure(
-                "invidious",
-                "video-back-instances",
-                exc,
-                level=logging.DEBUG,
-            )
-            vb_instances = []
-        if not vb_instances:
-            vb_instances = await get_instances("video")
-
-        result = await proxy_parallel(
-            "video", invidious_path, exclude_list,
-            prefer_valid_stream=True, override_instances=vb_instances,
-        )
-        headers = {}
-        if result.get("used_instance"):
-            headers["X-Instance-Used"] = result["used_instance"]
-        return JSONResponse(result["data"], headers=headers)
-    except Exception as exc:
-        return upstream_error_response(
-            "invidious",
-            "stream-proxy",
-            exc,
-            message="ストリーム情報を取得できませんでした",
         )

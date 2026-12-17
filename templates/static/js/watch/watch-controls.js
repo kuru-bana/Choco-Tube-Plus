@@ -81,7 +81,7 @@ async function doStreamAlt(videoId, restoreTime = 0) {
     if (formats.length === 0) {
       if (isStreamModeActive()) {
         errorEl.hidden = false;
-        document.getElementById('playerErrorMsg').textContent = 'このAPIではストリームURLが取得できませんでした。';
+        document.getElementById('playerErrorMsg').textContent = streamUnavailableMessage(newStreamData);
         if (status) { status.textContent = 'ストリームURLなし'; status.className = 'pc-alt-status stream-alt-fail'; }
       }
     } else {

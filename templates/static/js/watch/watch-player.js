@@ -48,7 +48,7 @@ function setupPlayer(streamData, videoId, instanceUrl) {
       reloadBtn.hidden = true;
     } else {
       errorEl.hidden = false;
-      errorMsg.textContent = 'このAPIではストリームURLが取得できませんでした。YouTubeで視聴してください。';
+      errorMsg.textContent = streamUnavailableMessage(streamData);
     }
     const qualityLoading = document.getElementById('qualityLoading');
     if (qualityLoading) qualityLoading.hidden = true;

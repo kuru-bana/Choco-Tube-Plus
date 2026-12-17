@@ -230,6 +230,29 @@ function applyStreamMeta(streamData, videoId) {
   return related;
 }
 
+
+// Message for "no combined (audio+video) stream".  Some sources (Freemake)
+// often return only adaptive video+audio tracks: that is not a failure,
+// HQ mode can play it, so say so instead of "could not fetch".
+function streamUnavailableMessage(streamData) {
+  const adaptive = streamData?.adaptiveFormats || [];
+  const videoFormats = adaptive.filter(f => f.type && f.type.startsWith('video/'));
+  const audioFormats = adaptive.filter(f => f.type && f.type.startsWith('audio/'));
+  if (videoFormats.length > 0 && audioFormats.length > 0) {
+    const heights = videoFormats
+      .map(f => parseInt(f.qualityLabel) || 0)
+      .filter(h => h > 0);
+    const maxLabel = heights.length ? `最大${Math.max(...heights)}p` : '高画質';
+    const sourceNames = { freemake: 'Freemake', acethinker: 'Acethinker' };
+    const sourceName = sourceNames[streamData?._source];
+    const prefix = sourceName ? `${sourceName}では` : '';
+    return `${prefix}音声付きストリーム（360p）は取得できませんでしたが、`
+      + `高画質（${maxLabel}、映像＋音声別トラック）は取得できています。`
+      + '「高画質HQ」モードで再生できます。';
+  }
+  return 'このAPIではストリームURLが取得できませんでした。YouTubeで視聴してください。';
+}
+
 function setupQualities(formatStreams) {
   const qualityBtns = document.getElementById('qualityBtns');
   const qualityLoading = document.getElementById('qualityLoading');

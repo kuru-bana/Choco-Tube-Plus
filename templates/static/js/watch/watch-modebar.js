@@ -127,7 +127,7 @@ function initModeBar(videoId) {
       player.play().catch(() => {});
     } else {
       errorEl.hidden = false;
-      errorMsg.textContent = 'このAPIではストリームURLが取得できませんでした。YouTubeで視聴してください。';
+      errorMsg.textContent = streamUnavailableMessage(currentStreamData);
     }
   });
 

@@ -186,10 +186,15 @@ function createCommentItem(c) {
   div.className = 'comment-item';
 
   const authorHref = c.authorId ? `/channel?id=${encodeURIComponent(c.authorId)}` : null;
+  // Invidious comments now return authorThumbnail (a single URL string);
+  // older responses used authorThumbnails (an array).  Accept both.
   const thumbs = c.authorThumbnails;
-  const iconUrl = thumbs && thumbs.length
-    ? wsrv(thumbs[thumbs.length - 1].url || thumbs[0].url, 72)
-    : '';
+  const rawIcon = typeof c.authorThumbnail === 'string'
+    ? c.authorThumbnail
+    : (thumbs && thumbs.length ? (thumbs[thumbs.length - 1].url || thumbs[0].url) : '');
+  const iconUrl = rawIcon ? wsrv(rawIcon, 72) : '';
+  const isVerified = c.verified ?? c.authorVerified;
+  const replyCount = c.replies?.replyCount ?? c.replyCount;
 
   const likesHtml = c.likeCount
     ? `<span class="comment-likes">
@@ -198,8 +203,8 @@ function createCommentItem(c) {
        </span>`
     : '';
 
-  const repliesHtml = c.replyCount
-    ? `<span class="comment-replies">返信 ${c.replyCount}</span>`
+  const repliesHtml = replyCount
+    ? `<span class="comment-replies">返信 ${replyCount}</span>`
     : '';
 
   div.innerHTML = `
@@ -212,8 +217,8 @@ function createCommentItem(c) {
     <div class="comment-body">
       <div class="comment-header">
         ${authorHref
-          ? `<a class="comment-author${c.authorVerified ? ' verified' : ''}" href="${authorHref}">${escapeHtml(c.author || '')}</a>`
-          : `<span class="comment-author${c.authorVerified ? ' verified' : ''}">${escapeHtml(c.author || '')}</span>`
+          ? `<a class="comment-author${isVerified ? ' verified' : ''}" href="${authorHref}">${escapeHtml(c.author || '')}</a>`
+          : `<span class="comment-author${isVerified ? ' verified' : ''}">${escapeHtml(c.author || '')}</span>`
         }
         ${c.publishedText ? `<span class="comment-date">${escapeHtml(c.publishedText)}</span>` : ''}
         ${c.isPinned ? `<span class="comment-pinned">📌 固定</span>` : ''}

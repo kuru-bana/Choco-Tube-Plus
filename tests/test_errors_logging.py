@@ -139,6 +139,19 @@ class SplitRouterTests(unittest.TestCase):
         self.assertFalse(metadata["has_audio"])
         self.assertEqual(metadata["audio_url"], "https://proxy.example/audio")
 
+    def test_related_from_search_filters_self_and_non_videos(self):
+        related = videoinfo._related_from_search(
+            [
+                {"type": "video", "videoId": "self0000000", "title": "Self"},
+                {"type": "channel", "authorId": "UC123", "author": "Channel"},
+                {"type": "video", "videoId": "other000000", "title": "Other"},
+                {"videoId": "notitle0000"},
+                "junk",
+            ],
+            "self0000000",
+        )
+        self.assertEqual([v["videoId"] for v in related], ["other000000"])
+
     def test_shorts_normalizers_after_split(self):
         item = shorts_normalize._normalize_choco_item(
             {"id": "abcdefghijk", "title": "Short", "views": "1.2K views"}
